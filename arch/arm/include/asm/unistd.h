@@ -408,6 +408,7 @@
 #define __NR_set_media_property	(__NR_SYSCALL_BASE+378)
 #define __NR_set_media_ext	(__NR_SYSCALL_BASE+379)
 //FEATURE_SDCARD_MEDIAEXN_SYSTEMCALL_ENCRYPTION[E]
+#define __NR_renameat2			(__NR_SYSCALL_BASE+382)
 #define __NR_seccomp			(__NR_SYSCALL_BASE+383)
 #define __NR_getrandom			(__NR_SYSCALL_BASE+384)
 #define __NR_memfd_create		(__NR_SYSCALL_BASE+385)
