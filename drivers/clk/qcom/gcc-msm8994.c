@@ -1772,6 +1772,9 @@ static struct clk_branch gcc_mss_q6_bimc_axi_clk = {
 
 static struct clk_branch gcc_pcie_0_aux_clk = {
 	.halt_reg = 0x1ad4,
+	/* the status bit clears 5-7 ms after the enable (s90): longer than
+	 * the halt check waits, so do not check it */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0x1ad4,
 		.enable_mask = BIT(0),
@@ -1840,6 +1843,9 @@ static struct clk_branch gcc_pcie_0_slv_axi_clk = {
 
 static struct clk_branch gcc_pcie_1_aux_clk = {
 	.halt_reg = 0x1b54,
+	/* the status bit clears 5-7 ms after the enable (s90): longer than
+	 * the halt check waits, so do not check it */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0x1b54,
 		.enable_mask = BIT(0),
