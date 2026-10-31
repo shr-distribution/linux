@@ -175,5 +175,7 @@
 #define PCIE_PHY_1_RESET		3
 #define QUSB2_PHY_RESET			4
 #define MSS_RESET				5
+#define PCIE_PHY_0_PHY_RESET		6
+#define PCIE_PHY_1_PHY_RESET		7
 
 #endif
