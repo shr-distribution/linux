@@ -42,6 +42,14 @@ config PHY_QCOM_IPQ806X_SATA
 	depends on OF
 	select GENERIC_PHY
 
+config PHY_QCOM_PCIE_MSM8994
+	tristate "Qualcomm MSM8994/MSM8992 PCIe PHY (20nm QMP)"
+	depends on OF && COMMON_CLK && (ARCH_QCOM || COMPILE_TEST)
+	select GENERIC_PHY
+	help
+	  The first-generation QMP PCIe PHY of MSM8994 and MSM8992 (the
+	  QCA6174 Wi-Fi bus on the OnePlus 2 and Nexus 5X).
+
 config PHY_QCOM_PCIE2
 	tristate "Qualcomm PCIe Gen2 PHY Driver"
 	depends on OF && COMMON_CLK && (ARCH_QCOM || COMPILE_TEST)
