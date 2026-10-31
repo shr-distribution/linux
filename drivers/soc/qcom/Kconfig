@@ -67,6 +67,14 @@ config QCOM_LLCC
 	  SDM845. This provides interfaces to clients that use the LLCC.
 	  Say yes here to enable LLCC slice driver.
 
+config QCOM_CPR_8992
+	tristate "MSM8992 CPR open-loop CPU voltages"
+	depends on ARCH_QCOM && PM_OPP && CPUFREQ_DT
+	help
+	  Computes the MSM8992 CPU voltages from the chip's fuses, as the
+	  3.10 kernel's cpr-regulator does before its closed loop starts,
+	  puts them into the CPU OPP tables and starts cpufreq-dt.
+
 config QCOM_OCMEM
 	tristate "Qualcomm On Chip Memory (OCMEM) driver"
 	select QCOM_SCM
