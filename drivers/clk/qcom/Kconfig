@@ -376,6 +376,14 @@ config QCOM_CLK_APCC_MSM8996
 	  Say Y if you want to support CPU clock scaling using CPUfreq
 	  drivers for dynamic power management.
 
+config QCOM_CLK_CPU_8992
+	tristate "MSM8992 CPU cluster clocks"
+	depends on ARM64 || COMPILE_TEST
+	help
+	  Support for the A53 and A57 cluster clocks on MSM8992, so CPUfreq
+	  can scale them. Rates are limited to what the rail voltage the
+	  bootloader leaves supports; there is no CPR driver.
+
 config QCOM_CLK_APCS_SDX55
 	tristate "SDX55 and SDX65 APCS Clock Controller"
 	depends on QCOM_APCS_IPC || COMPILE_TEST
