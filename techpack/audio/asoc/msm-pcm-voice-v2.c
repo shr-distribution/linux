@@ -11,6 +11,7 @@
  */
 
 #include <linux/init.h>
+#include <linux/kernel.h>
 #include <linux/err.h>
 #include <linux/module.h>
 #include <linux/time.h>
@@ -420,13 +421,47 @@ static int msm_voice_sidetone_get(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+/*
+ * The voice controls below take three values: the value itself (volume or
+ * mute), the voice session and the ramp duration. On arm64 the kernel gets
+ * each as a 64-bit long. The vendor audio HAL (Android 12) passes them to
+ * tinyalsa's mixer_ctl_set_array() as a uint32_t[3], but the tinyalsa of
+ * the newer Halium system copies 8 bytes per INTEGER value, so the kernel
+ * gets value[0] = value | session << 32, value[1] = ramp | junk << 32 and
+ * junk in value[2]. Every write was refused as "Invalid arguments" and
+ * mute and in-call volume did nothing.
+ *
+ * A value written properly fits in 32 bits, and no session id is 0, so a
+ * set upper half of value[0] means that packed layout: take the three
+ * values from the 32-bit words it holds.
+ */
+static void msm_voice_get_args(struct snd_ctl_elem_value *ucontrol,
+			       int *value, uint32_t *session_id,
+			       int *ramp_duration)
+{
+	long v0 = ucontrol->value.integer.value[0];
+	long v1 = ucontrol->value.integer.value[1];
+
+	if (upper_32_bits(v0)) {
+		*value = (int)lower_32_bits(v0);
+		*session_id = upper_32_bits(v0);
+		*ramp_duration = (int)lower_32_bits(v1);
+	} else {
+		*value = v0;
+		*session_id = v1;
+		*ramp_duration = ucontrol->value.integer.value[2];
+	}
+}
+
 static int msm_voice_gain_put(struct snd_kcontrol *kcontrol,
 			      struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int volume = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int volume;
+	uint32_t session_id;
+	int ramp_duration;
+
+	msm_voice_get_args(ucontrol, &volume, &session_id, &ramp_duration);
 
 	if ((volume < 0) || (ramp_duration < 0)
 		|| (ramp_duration > MAX_RAMP_DURATION)) {
@@ -449,9 +484,11 @@ static int msm_voice_mute_put(struct snd_kcontrol *kcontrol,
 			      struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int mute = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int mute;
+	uint32_t session_id;
+	int ramp_duration;
+
+	msm_voice_get_args(ucontrol, &mute, &session_id, &ramp_duration);
 
 	if ((mute < 0) || (mute > 1) || (ramp_duration < 0)
 		|| (ramp_duration > MAX_RAMP_DURATION)) {
@@ -474,9 +511,11 @@ static int msm_voice_tx_device_mute_put(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int mute = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int mute;
+	uint32_t session_id;
+	int ramp_duration;
+
+	msm_voice_get_args(ucontrol, &mute, &session_id, &ramp_duration);
 
 	if ((mute < 0) || (mute > 1) || (ramp_duration < 0) ||
 	    (ramp_duration > MAX_RAMP_DURATION)) {
@@ -500,9 +539,11 @@ static int msm_voice_rx_device_mute_put(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int mute = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int mute;
+	uint32_t session_id;
+	int ramp_duration;
+
+	msm_voice_get_args(ucontrol, &mute, &session_id, &ramp_duration);
 
 	if ((mute < 0) || (mute > 1) || (ramp_duration < 0) ||
 	    (ramp_duration > MAX_RAMP_DURATION)) {
