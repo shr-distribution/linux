@@ -143,7 +143,19 @@
 #define USBIN_MODE_HC_BIT		BIT(0)
 #define USB51_MODE_BIT			BIT(1)
 #define ICL_OVERRIDE_BIT		BIT(2)
+#define DCIN_SUSPEND_BIT		BIT(3)
 #define USBIN_SUSPEND_BIT		BIT(4)
+
+/* USB_CHGPTH_PWR_PATH bits */
+#define PWR_PATH_MASK			GENMASK(1, 0)
+#define PWR_PATH_DC			3
+
+/* DC_CHGPTH_RT_STS bits */
+#define DCIN_UV_BIT			BIT(0)
+#define DCIN_OV_BIT			BIT(1)
+
+/* DC_CHGPTH_IL_CFG bits */
+#define DCIN_INPUT_MASK			GENMASK(4, 0)
 
 /* USB_CHGPTH_IL_CFG bits */
 #define USBIN_INPUT_MASK		GENMASK(4, 0)
@@ -244,6 +256,7 @@ struct smbchg_chip {
 
 	struct power_supply_battery_info *batt_info;
 	struct power_supply *usb_psy;
+	struct power_supply *dc_psy;
 
 	struct regulator_desc otg_rdesc;
 	struct regulator_dev *otg_reg;
@@ -372,6 +385,35 @@ static const int smbchg_ilim_table_pmi8994[] = {
 	2400000,
 	2500000,
 	3000000
+};
+
+static const int smbchg_dc_ilim_table[] = {
+	300000,
+	400000,
+	450000,
+	475000,
+	500000,
+	550000,
+	600000,
+	650000,
+	700000,
+	900000,
+	950000,
+	1000000,
+	1100000,
+	1200000,
+	1400000,
+	1450000,
+	1500000,
+	1600000,
+	1800000,
+	1850000,
+	1880000,
+	1910000,
+	1930000,
+	1950000,
+	1970000,
+	2000000
 };
 
 static const int smbchg_iterm_table_pmi8996[] = {

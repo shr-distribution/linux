@@ -91,6 +91,39 @@ static bool smbchg_usb_src_detected(struct smbchg_chip *chip)
 	return (value & USBIN_SRC_DET_BIT) && !(value & USBIN_OV_BIT);
 }
 
+static bool smbchg_dc_present(struct smbchg_chip *chip)
+{
+	u32 value;
+	int ret;
+
+	if (!chip->dc_psy)
+		return false;
+
+	ret = regmap_read(chip->regmap, chip->base + SMBCHG_DC_CHGPTH_RT_STS,
+			  &value);
+	if (ret) {
+		dev_err(chip->dev,
+			"Failed to read DC charge path real-time status: %pe\n",
+			ERR_PTR(ret));
+		return false;
+	}
+
+	return !(value & (DCIN_UV_BIT | DCIN_OV_BIT));
+}
+
+/* True if the system is powered from the DC input. */
+static bool smbchg_dc_online(struct smbchg_chip *chip)
+{
+	u32 value;
+	int ret;
+
+	ret = regmap_read(chip->regmap, chip->base + SMBCHG_USB_CHGPTH_PWR_PATH,
+			  &value);
+
+	return !ret && (value & PWR_PATH_MASK) == PWR_PATH_DC &&
+	       smbchg_dc_present(chip);
+}
+
 /**
  * @brief smbchg_usb_enable() - Enable/disable USB charge path
  *
@@ -1250,6 +1283,19 @@ static irqreturn_t smbchg_handle_usbin_ov(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static irqreturn_t smbchg_handle_dcin(int irq, void *data)
+{
+	struct smbchg_chip *chip = data;
+
+	if (chip->dc_psy) {
+		dev_dbg(chip->dev, "DC input %s\n",
+			smbchg_dc_present(chip) ? "present" : "gone");
+		power_supply_changed(chip->dc_psy);
+	}
+
+	return IRQ_HANDLED;
+}
+
 static irqreturn_t smbchg_handle_usbid_change(int irq, void *data)
 {
 	struct smbchg_chip *chip = data;
@@ -1375,8 +1421,8 @@ const struct smbchg_irq smbchg_irqs[] = {
 	{ "otg-fail", smbchg_handle_otg_fail },
 	{ "otg-oc", smbchg_handle_otg_oc },
 	{ "aicl-done", smbchg_handle_aicl_done },
-	{ "dcin-uv", NULL },
-	{ "dcin-ov", NULL },
+	{ "dcin-uv", smbchg_handle_dcin },
+	{ "dcin-ov", smbchg_handle_dcin },
 	{ "power-ok", NULL },
 	{ "temp-shutdown", smbchg_handle_temp_shutdown },
 	{ "wdog-timeout", NULL },
@@ -1468,7 +1514,7 @@ static int smbchg_get_status(struct smbchg_chip *chip)
 	int value, ret;
 
 	/* src-det, not INPUT_STS: AICL UV can clear LV while charging. */
-	if (!smbchg_usb_src_detected(chip))
+	if (!smbchg_usb_src_detected(chip) && !smbchg_dc_present(chip))
 		return POWER_SUPPLY_STATUS_DISCHARGING;
 
 	ret = regmap_read(chip->regmap, chip->base + SMBCHG_CHGR_RT_STS,
@@ -1654,6 +1700,102 @@ static const struct power_supply_desc smbchg_usb_psy_desc = {
 };
 
 static char *smbchg_supplied_to[] = { "battery" };
+
+static const enum power_supply_property smbchg_dc_props[] = {
+	POWER_SUPPLY_PROP_STATUS,
+	POWER_SUPPLY_PROP_PRESENT,
+	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+};
+
+static int smbchg_dc_get_property(struct power_supply *psy,
+				  enum power_supply_property psp,
+				  union power_supply_propval *val)
+{
+	struct smbchg_chip *chip = power_supply_get_drvdata(psy);
+	u32 value;
+	int ret;
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_STATUS:
+		val->intval = smbchg_dc_online(chip) ?
+			smbchg_get_status(chip) : POWER_SUPPLY_STATUS_NOT_CHARGING;
+		break;
+	case POWER_SUPPLY_PROP_PRESENT:
+		val->intval = smbchg_dc_present(chip);
+		break;
+	case POWER_SUPPLY_PROP_ONLINE:
+		val->intval = smbchg_dc_online(chip);
+		break;
+	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+		ret = regmap_read(chip->regmap,
+				  chip->base + SMBCHG_DC_CHGPTH_IL_CFG, &value);
+		if (ret)
+			return ret;
+		value = min_t(u32, value & DCIN_INPUT_MASK,
+			      ARRAY_SIZE(smbchg_dc_ilim_table) - 1);
+		val->intval = smbchg_dc_ilim_table[value];
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static const struct power_supply_desc smbchg_dc_psy_desc = {
+	.name = "qcom-smbchg-dc",
+	.type = POWER_SUPPLY_TYPE_WIRELESS,
+	.properties = smbchg_dc_props,
+	.num_properties = ARRAY_SIZE(smbchg_dc_props),
+	.get_property = smbchg_dc_get_property,
+};
+
+/*
+ * A wireless power receiver on the DC input: boards that have one give its
+ * input current limit.
+ */
+static int smbchg_dc_init(struct smbchg_chip *chip)
+{
+	struct power_supply_config config = {
+		.drv_data = chip,
+		.fwnode = dev_fwnode(chip->dev),
+		.supplied_to = smbchg_supplied_to,
+		.num_supplicants = ARRAY_SIZE(smbchg_supplied_to),
+	};
+	struct power_supply *psy;
+	u32 ilim_ua;
+	int sel, ret;
+
+	if (of_property_read_u32(chip->dev->of_node,
+				 "qcom,dc-input-current-microamp", &ilim_ua))
+		return 0;
+
+	sel = smbchg_closest_below(ilim_ua, smbchg_dc_ilim_table,
+				   ARRAY_SIZE(smbchg_dc_ilim_table));
+	if (sel < 0)
+		return -EINVAL;
+
+	ret = smbchg_sec_masked_write(chip, chip->base + SMBCHG_DC_CHGPTH_IL_CFG,
+				      DCIN_INPUT_MASK, sel);
+	if (ret)
+		return ret;
+
+	ret = regmap_update_bits(chip->regmap,
+				 chip->base + SMBCHG_USB_CHGPTH_CMD_IL,
+				 DCIN_SUSPEND_BIT, 0);
+	if (ret)
+		return ret;
+
+	psy = devm_power_supply_register(chip->dev, &smbchg_dc_psy_desc,
+					 &config);
+	if (IS_ERR(psy))
+		return PTR_ERR(psy);
+
+	chip->dc_psy = psy;
+
+	return 0;
+}
 
 /**
  * @brief smbchg_init() - Main initialization routine
@@ -1906,6 +2048,13 @@ static int smbchg_probe(struct platform_device *pdev)
 	ret = smbchg_init(chip);
 	if (ret)
 		goto put_batt_info;
+
+	ret = smbchg_dc_init(chip);
+	if (ret) {
+		dev_err(chip->dev, "Failed to set up the DC input: %pe\n",
+			ERR_PTR(ret));
+		goto put_batt_info;
+	}
 
 	/* Request IRQs */
 	for (i = 0; i < ARRAY_SIZE(smbchg_irqs); ++i) {
