@@ -22,7 +22,14 @@
 		charge-full-design-microamp-hours = <3000000>;
 		voltage-max-design-microvolt = <4400000>;
 		voltage-min-design-microvolt = <2800000>;
+		charge-term-current-microamp = <100000>;
+		constant-charge-current-max-microamp = <500000>;
+		constant-charge-voltage-max-microvolt = <4350000>;
 	};
+};
+
+&pmi8994_smbchg {
+	monitored-battery = <&battery>;
 };
 
 &pmi8994_fg {
@@ -49,7 +56,38 @@
 };
 
 &gpu {
+	compatible = "qcom,adreno-418.0", "qcom,adreno";
 	status = "okay";
+};
+
+&gpu_opp_table {
+	/delete-node/ opp-400000000;
+	/delete-node/ opp-300000000;
+	/delete-node/ opp-150000000;
+
+	opp-490000000 {
+		opp-hz = /bits/ 64 <490000000>;
+	};
+
+	opp-450000000 {
+		opp-hz = /bits/ 64 <450000000>;
+	};
+
+	opp-350000000 {
+		opp-hz = /bits/ 64 <350000000>;
+	};
+
+	opp-220000000 {
+		opp-hz = /bits/ 64 <220000000>;
+	};
+
+	opp-120000000 {
+		opp-hz = /bits/ 64 <120000000>;
+	};
+};
+
+&gmu_sram {
+	reg = <0x0 0x80000>;
 };
 
 &mdss {
@@ -142,3 +180,11 @@
 
 	qcom,dsi-phy-regulator-ldo-mode;
 };
+#include "talkman-wifi.dtsi"
+#include "talkman-adsp.dtsi"
+#include "talkman-thermal.dtsi"
+#include "talkman-cpufreq.dtsi"
+#include "talkman-cpr.dtsi"
+#include "talkman-sensors.dtsi"
+#include "talkman-mss.dtsi"
+#include "talkman-ipa.dtsi"

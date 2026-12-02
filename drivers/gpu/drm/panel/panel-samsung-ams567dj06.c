@@ -311,7 +311,7 @@ ams567dj06_create_backlight(struct ams567dj06 *ctx)
 	const struct backlight_properties props = {
 		.type = BACKLIGHT_RAW,
 		.brightness = 128,
-		.max_brightness = 128,
+		.max_brightness = 255,
 	};
 
 	return devm_backlight_device_register(dev, dev_name(dev), dev, ctx,

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * IP accelerator (IPA v2.0) and its BAM, from the 3.10 msm8992.dtsi (qcom,ipa@fd4c0000). 3.10 has the same
+ * EE (2) for both; on this phone that holds for the BAM only: the IPA's own interrupt bank is the one of EE 0, as in
+ * Microsoft's IPA driver, and touching the bank of EE 2 resets the phone.
+ */
+/ {
+	ipa@fd4c0000 {
+		compatible = "qcom,ipa-v2.0";
+		reg = <0 0xfd4c0000 0 0x29000>;
+
+		interrupts = <GIC_SPI 301 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "ipa", "dma";
+
+		clocks = <&rpmcc RPM_SMD_IPA_CLK>;
+
+		qcom,ee = <0>;
+		qcom,bam-ee = <2>;
+
+		modem-remoteproc = <&mss_pil>;
+	};
+};

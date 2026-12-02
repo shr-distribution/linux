@@ -2658,6 +2658,7 @@ static const struct qcom_reset_map gcc_msm8994_resets[] = {
 	[USB3_PHY_RESET] = { 0x1400 },
 	[USB3PHY_PHY_RESET] = { 0x1404 },
 	[MSS_RESET] = { 0x1680 },
+	[PCIE_0_RESET] = { 0x1ac0 },
 	[PCIE_PHY_0_RESET] = { 0x1b18 },
 	[PCIE_PHY_1_RESET] = { 0x1b98 },
 	/* the PHYs' pipe side (CAF PCIE_PHY_n_PHY_BCR, the pipe clocks' BCR) */

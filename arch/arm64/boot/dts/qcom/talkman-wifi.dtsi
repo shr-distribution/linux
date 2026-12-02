@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Wi-Fi: QCA6174 on PCIe0. Controller and PHY nodes from bullhead-wifi.dtsi (Nexus 5X, same MSM8992 wiring; after
+ * oneplus2-mainline, GPL-2.0). Chip power from the Lumia 950 DSDT (PEP0, PCI0.RP1.ENDP.RES): L30 1.8 V, L16 2.7 V,
+ * "PMIC_GPIO_DV1" (PM8994 GPIO 9, shared with Bluetooth), then WLAN_EN (TLMM 113) and 10 ms; PERST 35, WAKE 37.
+ */
+
+/ {
+	vdd_wlan: regulator-vdd-wlan {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_wlan";
+		gpio = <&pm8994_gpios 9 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <4000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	wlan_en: regulator-wlan-en {
+		compatible = "regulator-fixed";
+		regulator-name = "wlan_en";
+		gpio = <&tlmm 113 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vdd_wlan>;
+		startup-delay-us = <10000>;
+	};
+};
+
+&vreg_l16a_2p7 {
+	regulator-always-on;
+};
+
+&tlmm {
+	pcie0_default: pcie0-default-state {
+		perst-pins {
+			pins = "gpio35";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+		clkreq-pins {
+			pins = "gpio36";
+			function = "pci_e1";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+		wake-pins {
+			pins = "gpio37";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+};
+
+/* GCC's pcie_0_pipe_clk_src takes the PHY's pipe output */
+&gcc {
+	clock-names = "xo", "sleep", "pcie_0_pipe";
+	clocks = <&xo_board>, <&sleep_clk>, <&pcie0_phy>;
+};
+
+&soc {
+	pcie0_phy: phy@fc526000 {
+		compatible = "qcom,msm8994-pcie-phy";
+		reg = <0xfc526000 0x1000>;
+		clocks = <&rpmcc RPM_SMD_LN_BB_CLK>,
+			 <&gcc PCIE_0_PHY_LDO>,
+			 <&gcc GCC_PCIE_0_PIPE_CLK>;
+		clock-names = "ref", "ldo", "pipe";
+		resets = <&gcc PCIE_PHY_0_RESET>, <&gcc PCIE_PHY_0_PHY_RESET>;
+		reset-names = "phy", "pipe";
+		vdda-phy-supply = <&vreg_l28a_1p0>;
+		vdda-pll-supply = <&vreg_l12a_1p8>;
+		qcom,vbg-opt;
+		#phy-cells = <0>;
+		#clock-cells = <0>;
+		clock-output-names = "pcie_0_pipe_clk";
+	};
+
+	pcie0: pcie@ff000000 {
+		compatible = "qcom,pcie-msm8994";
+		reg = <0xff000000 0xf1d>,
+		      <0xff000f20 0xa8>,
+		      <0xfc520000 0x2000>,
+		      <0xff100000 0x100000>;
+		reg-names = "dbi", "elbi", "parf", "config";
+		device_type = "pci";
+		linux,pci-domain = <0>;
+		bus-range = <0x00 0xff>;
+		num-lanes = <1>;
+		/* Gen 1 only, as the DSDT does (LNC2 = 1); also keeps the 7.3 retrain quirk off */
+		max-link-speed = <1>;
+		#address-cells = <3>;
+		#size-cells = <2>;
+		ranges = <0x81000000 0x0 0x0 0xff200000 0x0 0x100000>,
+			 <0x82000000 0x0 0xff300000 0xff300000 0x0 0xd00000>;
+
+		interrupts = <GIC_SPI 243 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "msi";
+		#interrupt-cells = <1>;
+		interrupt-map-mask = <0 0 0 0x7>;
+		interrupt-map = <0 0 0 1 &intc GIC_SPI 244 IRQ_TYPE_LEVEL_HIGH>,
+				<0 0 0 2 &intc GIC_SPI 245 IRQ_TYPE_LEVEL_HIGH>,
+				<0 0 0 3 &intc GIC_SPI 247 IRQ_TYPE_LEVEL_HIGH>,
+				<0 0 0 4 &intc GIC_SPI 248 IRQ_TYPE_LEVEL_HIGH>;
+
+		clocks = <&gcc GCC_PCIE_0_CFG_AHB_CLK>,
+			 <&gcc GCC_PCIE_0_MSTR_AXI_CLK>,
+			 <&gcc GCC_PCIE_0_SLV_AXI_CLK>,
+			 <&gcc GCC_PCIE_0_AUX_CLK>;
+		clock-names = "iface", "master_bus", "slave_bus", "aux";
+		resets = <&gcc PCIE_0_RESET>;
+		reset-names = "core";
+		power-domains = <&gcc PCIE_0_GDSC>;
+		vdda-supply = <&vreg_l28a_1p0>;
+		vddpe-3v3-supply = <&wlan_en>;
+
+		phys = <&pcie0_phy>;
+		phy-names = "pciephy";
+
+		perst-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
+		wake-gpios = <&tlmm 37 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pcie0_default>;
+
+		qcom,scm-dev-id = <11>;
+	};
+};
+
+/* Bluetooth half of the same chip: settings that work on the OnePlus 2 (op2-bt.dtsi) */
+&blsp2_uart2 {
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+};
+
+&qca6174_bt {
+	max-speed = <921600>;
+	firmware-name = "nvm_tlv_3.2.bin", "rampatch_tlv_3.2.tlv";
+};

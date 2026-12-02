@@ -177,5 +177,6 @@
 #define MSS_RESET				5
 #define PCIE_PHY_0_PHY_RESET		6
 #define PCIE_PHY_1_PHY_RESET		7
+#define PCIE_0_RESET			8
 
 #endif

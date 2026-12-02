@@ -362,6 +362,33 @@ static int mdp5_mdss_parse_clock(struct platform_device *pdev, struct clk_bulk_d
 	return num_clocks;
 }
 
+static void msm_mdss_link_iommu(struct device *dev)
+{
+	struct device_node *mdp, *np;
+	struct platform_device *iommu;
+
+	if (!of_machine_is_compatible("qcom,msm8992") &&
+	    !of_machine_is_compatible("qcom,msm8994"))
+		return;
+
+	mdp = of_get_compatible_child(dev->of_node, "qcom,mdp5");
+	if (!mdp)
+		return;
+	np = of_parse_phandle(mdp, "iommus", 0);
+	of_node_put(mdp);
+	if (!np)
+		return;
+	iommu = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!iommu)
+		return;
+	if (!device_link_add(dev, &iommu->dev, DL_FLAG_PM_RUNTIME | DL_FLAG_AUTOREMOVE_CONSUMER))
+		dev_warn(dev, "no PM link to the MDP IOMMU\n");
+	else
+		dev_info(dev, "linked to %s\n", dev_name(&iommu->dev));
+	put_device(&iommu->dev);
+}
+
 static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5)
 {
 	const struct msm_mdss_data *mdss_data;
@@ -421,6 +448,7 @@ static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5
 	irq_set_chained_handler_and_data(irq, msm_mdss_irq,
 					 msm_mdss);
 
+	msm_mdss_link_iommu(&pdev->dev);
 	pm_runtime_enable(&pdev->dev);
 
 	return msm_mdss;

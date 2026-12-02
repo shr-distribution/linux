@@ -13,6 +13,7 @@
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
+#include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/property.h>
@@ -462,21 +463,18 @@ static int tsl2772_get_lux(struct iio_dev *indio_dev)
 		goto update_struct_with_max_lux;
 	}
 
-	if (!chip->als_cur_info.als_ch0) {
-		/* have no data, so return LAST VALUE */
-		ret = chip->als_cur_info.lux;
-		goto out_unlock;
-	}
-
 	max_lux = 0;
+	if (!chip->als_cur_info.als_ch0)
+		goto update_struct_with_max_lux;
+
 	overflow = false;
 	for (p = (struct tsl2772_lux *)chip->tsl2772_device_lux; p->ch0 != 0;
 	     p++) {
 		int lux;
 
-		lux = ((chip->als_cur_info.als_ch0 * p->ch0) -
-		       (chip->als_cur_info.als_ch1 * p->ch1)) /
-			chip->als_gain_time_scale;
+		lux = div_s64((s64)chip->als_cur_info.als_ch0 * p->ch0 -
+			      (s64)chip->als_cur_info.als_ch1 * p->ch1,
+			      chip->als_gain_time_scale);
 
 		/*
 		 * The als_gain_trim can have a value within the range 250..4000

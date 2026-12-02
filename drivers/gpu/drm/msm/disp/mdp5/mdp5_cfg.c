@@ -1113,6 +1113,7 @@ static const struct mdp5_cfg_hw msm8992_config = {
 		.split_display_lower = 0x3f0,
 		.ppb_ctl = 0x334,
 		.ppb_cfg = 0x338,
+		.slave_pp = 0x72000,
 	},
 	.max_clk = 400000000,
 };

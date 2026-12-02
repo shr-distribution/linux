@@ -118,6 +118,7 @@ struct mdp5_cfg_hw {
 		u32 split_display_lower;
 		u32 ppb_ctl;
 		u32 ppb_cfg;
+		u32 slave_pp;
 	} pp_split;
 
 	uint32_t max_clk;

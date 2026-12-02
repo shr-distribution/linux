@@ -133,6 +133,10 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 
 	left = wait_for_completion_timeout(&rpm->ack, RPM_REQUEST_TIMEOUT);
 	if (!left)
+		dev_err(rpm->dev, "rpm-trace #%u TIMEOUT\n", msg_id - 1);
+	else if (rpm->ack_status)
+		dev_err(rpm->dev, "rpm-trace #%u status %d\n", msg_id - 1, rpm->ack_status);
+	if (!left)
 		ret = -ETIMEDOUT;
 	else
 		ret = rpm->ack_status;

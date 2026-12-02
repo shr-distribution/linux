@@ -222,8 +222,9 @@ adreno_iommu_create_vm(struct msm_gpu *gpu,
 	 * faults. Ring fetch at a higher iova retires. Leave that 16 MiB
 	 * slot unused so the fence is not that address.
 	 */
-	if (adreno_is_a430(to_adreno_gpu(gpu)) &&
-	    of_machine_is_compatible("qcom,msm8994"))
+	if ((adreno_is_a430(to_adreno_gpu(gpu)) &&
+	     of_machine_is_compatible("qcom,msm8994")) ||
+	    adreno_is_a418(to_adreno_gpu(gpu)))
 		start = max_t(u64, SZ_32M, start);
 	size = geometry->aperture_end - start + 1;
 

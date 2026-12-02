@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Sensors. lvs2 also feeds the pull-ups of both sensor I2C buses (BLSP1 QUP5, BLSP2 QUP1): when the magnetometer and
+ * barometer drivers switched it off at idle, SDA and SCL went low and every transfer timed out.
+ */
+
+&vreg_lvs2a_1p8 {
+	regulator-always-on;
+};
+
+/* not an MPU6500: WHO_AM_I is 0xab, banked registers */
+&mpu6050 {
+	compatible = "invensense,icm20630";
+};
+
+&qpdst900 {
+	vdd-supply = <&vreg_l18a_2p85>;
+	vddio-supply = <&vreg_lvs2a_1p8>;
+};
+
+/* Qi receiver on the charger's DC input (3.10: qcom,dc-psy-type = "Wireless", qcom,dc-psy-ma = <900>) */
+&pmi8994_smbchg {
+	qcom,dc-input-current-microamp = <900000>;
+};

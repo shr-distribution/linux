@@ -108,8 +108,10 @@ struct msm_gpu *adreno_load_gpu(struct drm_device *dev)
 	 * tbu=gfx3d). 3.10 kgsl_pwrctrl_enable does rails then clocks.
 	 * Do not put OXILI_GX_GDSC on &gpu.
 	 */
-	if (adreno_is_a430(adreno_gpu) &&
-	    of_machine_is_compatible("qcom,msm8994")) {
+	if (((adreno_is_a430(adreno_gpu) &&
+	      of_machine_is_compatible("qcom,msm8994")) ||
+	     (adreno_is_a418(adreno_gpu) &&
+	      of_machine_is_compatible("qcom,msm8992")))) {
 		ret = msm8994_oxili_pre_gpu_power();
 		if (ret)
 			return NULL;
@@ -137,8 +139,10 @@ struct msm_gpu *adreno_load_gpu(struct drm_device *dev)
 		goto err_put_rpm;
 	}
 
-	if (adreno_is_a430(adreno_gpu) &&
-	    of_machine_is_compatible("qcom,msm8994")) {
+	if (((adreno_is_a430(adreno_gpu) &&
+	      of_machine_is_compatible("qcom,msm8994")) ||
+	     (adreno_is_a418(adreno_gpu) &&
+	      of_machine_is_compatible("qcom,msm8992")))) {
 		msm8994_oxili_mark_gpu_live();
 		/*
 		 * First hw_init works. put_autosuspend then TIMESTAMP

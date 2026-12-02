@@ -241,13 +241,12 @@ static void qcom_iommu_tlb_inv_range_nosync(unsigned long iova, size_t size,
 
 	for (i = 0; i < fwspec->num_ids; i++) {
 		struct qcom_iommu_ctx *ctx = to_ctx(qcom_domain, fwspec->ids[i]);
+		unsigned long va = (iova & ~0xfffUL) | ctx->asid;
 		size_t s = size;
 
-		iova = (iova >> 12) << 12;
-		iova |= ctx->asid;
 		do {
-			iommu_writel(ctx, reg, iova);
-			iova += granule;
+			iommu_writel(ctx, reg, va);
+			va += granule;
 		} while (s -= granule);
 	}
 }

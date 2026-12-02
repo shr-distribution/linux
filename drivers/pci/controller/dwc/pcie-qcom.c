@@ -683,6 +683,12 @@ static int qcom_pcie_init_msm8994(struct qcom_pcie *pcie)
 			return ret;
 	}
 
+	/* start from a clean core, whatever the firmware left */
+	ret = reset_control_assert(res->core);
+	if (ret)
+		return ret;
+	usleep_range(2000, 2500);
+
 	/* the PCIe power domain is on (runtime PM) by now, so the aux RCG takes it */
 	for (i = 0; i < res->num_clks; i++)
 		if (!strcmp(res->clks[i].id, "aux"))

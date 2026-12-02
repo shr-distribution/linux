@@ -17,6 +17,19 @@ static struct mdp5_kms *get_kms(struct drm_encoder *encoder)
 }
 
 #define VSYNC_CLK_RATE 19200000
+
+/* Slave tear-check block of a ping-pong split display, 0 if there is none */
+static u32 slave_pingpong_base(struct mdp5_kms *mdp5_kms,
+			       struct mdp5_pipeline *pipeline)
+{
+	const struct mdp5_cfg_hw *hw = mdp5_cfg_get_hw_config(mdp5_kms->cfg);
+
+	if (!hw || !hw->pp_split.ppb_ctl || pipeline->r_mixer)
+		return 0;
+
+	return hw->pp_split.slave_pp;
+}
+
 static int pingpong_tearcheck_setup(struct drm_encoder *encoder,
 				    struct drm_display_mode *mode)
 {
@@ -78,6 +91,19 @@ static int pingpong_tearcheck_setup(struct drm_encoder *encoder,
 		mdp5_write(mdp5_kms, REG_MDP5_PP_AUTOREFRESH_CONFIG(pp), 0x0);
 	}
 
+	u32 spp = slave_pingpong_base(mdp5_kms, pipeline);
+
+	if (spp) {
+		/* same layout as the master PP block */
+		mdp5_write(mdp5_kms, spp + 0x04, cfg);
+		mdp5_write(mdp5_kms, spp + 0x08, 2 * mode->vtotal);
+		mdp5_write(mdp5_kms, spp + 0x10, mode->vdisplay);
+		mdp5_write(mdp5_kms, spp + 0x18, MDP5_PP_SYNC_THRESH_START(4) |
+			   MDP5_PP_SYNC_THRESH_CONTINUE(4));
+		mdp5_write(mdp5_kms, spp + 0x1c, mode->vdisplay);
+		mdp5_write(mdp5_kms, spp + 0x20, mode->vdisplay + 1);
+	}
+
 	return 0;
 }
 
@@ -107,6 +133,8 @@ static int pingpong_tearcheck_enable(struct drm_encoder *encoder)
 			continue;
 		mdp5_write(mdp5_kms, REG_MDP5_PP_TEAR_CHECK_EN(mixers[i]->pp), 1);
 	}
+	if (slave_pingpong_base(mdp5_kms, pipeline))
+		mdp5_write(mdp5_kms, slave_pingpong_base(mdp5_kms, pipeline), 1);
 
 	return 0;
 }
@@ -123,6 +151,8 @@ static void pingpong_tearcheck_disable(struct drm_encoder *encoder)
 			continue;
 		mdp5_write(mdp5_kms, REG_MDP5_PP_TEAR_CHECK_EN(mixers[i]->pp), 0);
 	}
+	if (slave_pingpong_base(mdp5_kms, pipeline))
+		mdp5_write(mdp5_kms, slave_pingpong_base(mdp5_kms, pipeline), 0);
 	clk_disable_unprepare(mdp5_kms->vsync_clk);
 }
 

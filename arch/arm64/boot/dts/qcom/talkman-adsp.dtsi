@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * ADSP start-up. Image region as in the Android 3.10 port (Android4Lumia950/android_kernel_msft_talkman 82d5bc5f
+ * "Bring out modem and ADSP out of reset"): modem 0x7400000 + 0x5a00000, ADSP 0xce00000 + 0x1400000. With the ADSP at
+ * 0xca00000 the phone resets while the image is being copied in (before TrustZone's auth-and-reset call).
+ * CX corner and CE1 clock (TrustZone authenticates the image with the crypto engine) after op2-adsp.dtsi and patch 0166
+ * of oneplus2-mainline (MSM8994).
+ */
+/delete-node/ &adsp_mem;
+/delete-node/ &mpss_mem;
+
+/ {
+	reserved-memory {
+		pil_low_mem: memory@7000000 {
+			reg = <0 0x07000000 0 0x400000>;
+			no-map;
+		};
+
+		mpss_mem: memory@7400000 {
+			reg = <0 0x07400000 0 0x5a00000>;
+			no-map;
+		};
+
+		adsp_mem: memory@ce00000 {
+			reg = <0 0x0ce00000 0 0x1400000>;
+			no-map;
+		};
+	};
+};
+
+&adsp_pil {
+	compatible = "qcom,msm8226-adsp-pil";
+	clocks = <&xo_board>, <&rpmcc RPM_SMD_CE1_CLK>;
+	clock-names = "xo", "scm_ce1_clk";
+	power-domains = <&rpmpd MSM8994_VDDCX>;
+	power-domain-names = "cx";
+	memory-region = <&adsp_mem>;
+	firmware-name = "qcadsp8992.mbn";
+};

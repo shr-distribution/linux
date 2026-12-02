@@ -1192,8 +1192,7 @@ static void smbchg_src_det_work(struct work_struct *work)
 	 * SDP/CDP go back up immediately. DCP/unknown: 8 s later
 	 * (USB-C hosts often APSD as DCP with D+ down).
 	 */
-	if (changed)
-		smbchg_usb_gadget_softconnect(false);
+	/* talkman bring-up: leave the gadget connected across charger detection */
 	if (connect_now)
 		smbchg_usb_gadget_softconnect(true);
 
@@ -1930,8 +1929,7 @@ static int smbchg_init(struct smbchg_chip *chip)
 	if (ret)
 		return ret;
 	smbchg_notify(chip);
-	if (chip->usb_present)
-		smbchg_usb_gadget_softconnect(false);
+	/* bring-up: no gadget disconnect at probe either */
 
 	return 0;
 }
