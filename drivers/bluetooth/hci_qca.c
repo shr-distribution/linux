@@ -1870,6 +1870,12 @@ static int qca_power_on(struct hci_dev *hdev)
 	default:
 		qcadev = serdev_device_get_drvdata(hu->serdev);
 		if (qcadev->bt_en) {
+			/* CAF bluetooth-power.c bt_configure_gpios(1): drive the
+			 * reset gpio low for 50 ms before releasing it — ROME
+			 * chips need the pulse to start.
+			 */
+			gpiod_set_value_cansleep(qcadev->bt_en, 0);
+			msleep(50);
 			gpiod_set_value_cansleep(qcadev->bt_en, 1);
 			/* Controller needs time to bootup. */
 			msleep(150);
