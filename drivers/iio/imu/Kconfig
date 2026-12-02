@@ -113,6 +113,18 @@ source "drivers/iio/imu/inv_icm42607/Kconfig"
 source "drivers/iio/imu/inv_icm45600/Kconfig"
 source "drivers/iio/imu/inv_mpu6050/Kconfig"
 
+config INV_ICM20648
+	tristate "InvenSense ICM-20648 family IMU"
+	depends on I2C
+	select REGMAP_I2C
+	select IIO_BUFFER
+	select IIO_TRIGGERED_BUFFER
+	help
+	  Say yes here to build support for the accelerometer and gyroscope
+	  of the InvenSense ICM-20648 and ICM-20630 on I2C.
+
+	  The module will be called inv_icm20648.
+
 config SMI240
 	tristate "Bosch Sensor SMI240 Inertial Measurement Unit"
 	depends on SPI
