@@ -39,3 +39,12 @@ bool ipa_qmi_is_modem_ready(struct ipa_qmi *ipa_qmi);
 void ipa_qmi_uc_loaded(struct ipa_qmi *ipa_qmi);
 void ipa_qmi_teardown(struct ipa_qmi *ipa_qmi);
 void ipa_modem_set_present(struct device *dev, bool present);
+
+struct ipa_install_fltr_rule_req_msg_v01;
+struct ipa_install_fltr_rule_resp_msg_v01;
+struct ipa_fltr_installed_notif_req_msg_v01;
+
+int ipa_set_ul_filter(struct device *dev, bool v6, const void *rules, u32 len);
+int ipa_flt_install(struct device *dev, const struct ipa_install_fltr_rule_req_msg_v01 *req,
+		    struct ipa_install_fltr_rule_resp_msg_v01 *rsp,
+		    struct ipa_fltr_installed_notif_req_msg_v01 *notif);

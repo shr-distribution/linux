@@ -12,6 +12,7 @@
 #include <linux/types.h>
 
 #include "ipa.h"
+#include "ipa-flt-qmi.h"
 
 /* Request/response/indication QMI message ids used for IPA.  Receiving
  * end issues a response for requests; indications require no response.
@@ -19,6 +20,8 @@
 #define IPA_QMI_INDICATION_REGISTER	0x20	/* modem -> AP request */
 #define IPA_QMI_INIT_DRIVER		0x21	/* AP -> modem request */
 #define IPA_QMI_INIT_COMPLETE		0x22	/* AP -> modem indication */
+#define IPA_QMI_INSTALL_FILTER		0x23	/* modem -> AP request */
+#define IPA_QMI_FILTER_INSTALLED	0x24	/* AP -> modem request (and back) */
 
 /* The maximum size required for message types.  These sizes include
  * the message data, along with type (1 byte) and length (2 byte)
@@ -32,7 +35,7 @@
 #define IPA_QMI_INIT_COMPLETE_IND_SZ		7	/* <- server handle */
 
 /* Maximum size of messages we expect the AP to receive (max of above) */
-#define IPA_QMI_SERVER_MAX_RCV_SZ		8
+#define IPA_QMI_SERVER_MAX_RCV_SZ		11293
 #define IPA_QMI_CLIENT_MAX_RCV_SZ		25
 
 /* Request message for the IPA_QMI_INDICATION_REGISTER request */
@@ -913,6 +916,8 @@ struct ipa_qmi {
 	/* Information used for the client handle */
 	struct sockaddr_qrtr modem_sq;
 	struct work_struct init_driver_work;
+	struct work_struct flt_notif_work;
+	struct ipa_fltr_installed_notif_req_msg_v01 *flt_notif;
 
 	/* Flags used in negotiating readiness */
 	bool initial_boot   :1;
@@ -1095,7 +1100,86 @@ static void ipa_server_indication_register(struct qmi_handle *qmi,
 	}
 }
 
-/* The server handles two request message types sent by the modem. */
+/* The modem's uplink filter rules for the AP transmit pipe: install them, then tell the modem where they went */
+static void ipa_server_install_filter(struct qmi_handle *qmi, struct sockaddr_qrtr *sq,
+				      struct qmi_txn *txn, const void *decoded)
+{
+	struct ipa_install_fltr_rule_resp_msg_v01 *rsp;
+	struct ipa_fltr_installed_notif_req_msg_v01 *notif;
+	struct ipa_qmi *ipa_qmi;
+	int ret;
+
+	ipa_qmi = container_of(qmi, struct ipa_qmi, server_handle);
+	rsp = kzalloc(sizeof(*rsp), GFP_KERNEL);
+	notif = kzalloc(sizeof(*notif), GFP_KERNEL);
+	if (!rsp || !notif) {
+		kfree(rsp);
+		kfree(notif);
+		return;
+	}
+
+	ret = ipa_flt_install(ipa_qmi->dev, decoded, rsp, notif);
+	if (ret)
+		dev_err(ipa_qmi->dev, "error %d installing UL filter rules\n", ret);
+	rsp->resp.result = ret ? QMI_RESULT_FAILURE_V01 : QMI_RESULT_SUCCESS_V01;
+	rsp->resp.error = ret ? QMI_ERR_INTERNAL_V01 : QMI_ERR_NONE_V01;
+
+	ret = qmi_send_response(qmi, sq, txn, IPA_QMI_INSTALL_FILTER, 523,
+				ipa_install_fltr_rule_resp_msg_data_v01_ei, rsp);
+	kfree(rsp);
+	if (ret || notif->install_status != QMI_RESULT_SUCCESS_V01) {
+		kfree(notif);
+		return;
+	}
+
+	kfree(xchg(&ipa_qmi->flt_notif, notif));
+	schedule_work(&ipa_qmi->flt_notif_work);
+}
+
+static void ipa_flt_notif_work(struct work_struct *work)
+{
+	struct ipa_qmi *ipa_qmi = container_of(work, struct ipa_qmi, flt_notif_work);
+	struct ipa_fltr_installed_notif_req_msg_v01 *notif = xchg(&ipa_qmi->flt_notif, NULL);
+	struct ipa_fltr_installed_notif_resp_msg_v01 rsp = { };
+	struct qmi_txn txn;
+	int ret;
+
+	if (!notif)
+		return;
+
+	ret = qmi_txn_init(&ipa_qmi->client_handle, &txn, ipa_fltr_installed_notif_resp_msg_data_v01_ei, &rsp);
+	if (ret >= 0) {
+		ret = qmi_send_request(&ipa_qmi->client_handle, &ipa_qmi->modem_sq, &txn,
+				       IPA_QMI_FILTER_INSTALLED, 574,
+				       ipa_fltr_installed_notif_req_msg_data_v01_ei, notif);
+		if (ret)
+			qmi_txn_cancel(&txn);
+		else
+			ret = qmi_txn_wait(&txn, 5 * HZ);
+	}
+	/* Without a response handler the result is the decoded length */
+	if (ret > 0)
+		ret = 0;
+	if (ret || rsp.resp.result != QMI_RESULT_SUCCESS_V01)
+		dev_err(ipa_qmi->dev, "filter installed notification: error %d, result %u/%u\n",
+			ret, rsp.resp.result, rsp.resp.error);
+	else
+		dev_info(ipa_qmi->dev, "%u UL filter rules installed\n", notif->filter_index_list_len);
+	kfree(notif);
+}
+
+/* The modem may also report rules it installed itself */
+static void ipa_server_filter_installed(struct qmi_handle *qmi, struct sockaddr_qrtr *sq,
+					struct qmi_txn *txn, const void *decoded)
+{
+	struct ipa_fltr_installed_notif_resp_msg_v01 rsp = { };
+
+	rsp.resp.result = QMI_RESULT_SUCCESS_V01;
+	qmi_send_response(qmi, sq, txn, IPA_QMI_FILTER_INSTALLED, 7,
+			  ipa_fltr_installed_notif_resp_msg_data_v01_ei, &rsp);
+}
+
+/* The server handles these request message types sent by the modem. */
 static const struct qmi_msg_handler ipa_server_msg_handlers[] = {
 	{
 		.type		= QMI_REQUEST,
@@ -1103,6 +1187,20 @@ static const struct qmi_msg_handler ipa_server_msg_handlers[] = {
 		.ei		= ipa_indication_register_req_ei,
 		.decoded_size	= IPA_QMI_INDICATION_REGISTER_REQ_SZ,
 		.fn		= ipa_server_indication_register,
+	},
+	{
+		.type		= QMI_REQUEST,
+		.msg_id		= IPA_QMI_INSTALL_FILTER,
+		.ei		= ipa_install_fltr_rule_req_msg_data_v01_ei,
+		.decoded_size	= sizeof(struct ipa_install_fltr_rule_req_msg_v01),
+		.fn		= ipa_server_install_filter,
+	},
+	{
+		.type		= QMI_REQUEST,
+		.msg_id		= IPA_QMI_FILTER_INSTALLED,
+		.ei		= ipa_fltr_installed_notif_req_msg_data_v01_ei,
+		.decoded_size	= sizeof(struct ipa_fltr_installed_notif_req_msg_v01),
+		.fn		= ipa_server_filter_installed,
 	},
 	{ },
 };
@@ -1288,6 +1386,7 @@ struct ipa_qmi *ipa_qmi_setup(struct device *dev, const struct ipa_partition *la
 
 	/* We need this ready before the service lookup is added */
 	INIT_WORK(&ipa_qmi->init_driver_work, ipa_client_init_driver_work);
+	INIT_WORK(&ipa_qmi->flt_notif_work, ipa_flt_notif_work);
 
 	ret = qmi_add_lookup(&ipa_qmi->client_handle, IPA_MODEM_SERVICE_SVC_ID,
 			     IPA_MODEM_SVC_VERS, IPA_MODEM_SERVICE_INS_ID);
@@ -1328,6 +1427,8 @@ bool ipa_qmi_is_modem_ready(struct ipa_qmi *ipa_qmi)
 void ipa_qmi_teardown(struct ipa_qmi *ipa_qmi)
 {
 	cancel_work_sync(&ipa_qmi->init_driver_work);
+	cancel_work_sync(&ipa_qmi->flt_notif_work);
+	kfree(xchg(&ipa_qmi->flt_notif, NULL));
 
 	qmi_handle_release(&ipa_qmi->client_handle);
 	memset(&ipa_qmi->client_handle, 0, sizeof(ipa_qmi->client_handle));

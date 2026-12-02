@@ -95,6 +95,7 @@ struct ipa {
 	void *ssr_cookie;
 	void __iomem *mmio, *regs, *sram;
 	struct ipa_dma_obj system_hdr;
+	struct ipa_dma_obj ul_flt[2];
 };
 
 struct ipa_ndev {
@@ -1166,6 +1167,81 @@ void ipa_modem_set_present(struct device *dev, bool present)
 	struct ipa *ipa = dev_get_drvdata(dev);
 
 	(present ? netif_device_attach : netif_device_detach) (ipa->modem);
+}
+
+/* Write one word of the IPA SRAM through the command pipe */
+static int ipa_sram_write32(struct ipa *ipa, u32 offset, u32 val)
+{
+	struct ipa_ep *ep = ipa->ep + EP_CMD;
+	struct ipa_dma_obj pld, cmd_args;
+	struct fifo_desc desc;
+	union ipa_cmd *cmd;
+	int ret, reserved;
+
+	reserved = ipa_reserve_descs(ep, 1);
+	if (!reserved)
+		return -EBUSY;
+
+	ret = ipa_dma_alloc(ipa, &cmd_args, sizeof(*cmd));
+	if (ret)
+		goto release_descs;
+
+	ret = ipa_dma_alloc(ipa, &pld, sizeof(val));
+	if (ret)
+		goto free_cmd_args;
+
+	*(u32 *)pld.virt = val;
+	cmd = cmd_args.virt;
+	cmd->dma_smem.system_addr = pld.addr;
+	cmd->dma_smem.local_addr = offset;
+	cmd->dma_smem.size = sizeof(val);
+	ipa_setup_cmd_desc(&desc, IPA_CMD_DMA_SHARED_MEM, &cmd_args, cmd);
+
+	ret = ipa_submit_sync(ep, &desc, 1);
+
+	ipa_dma_free(&pld);
+free_cmd_args:
+	ipa_dma_free(&cmd_args);
+release_descs:
+	ipa_release_descs(ep, reserved);
+
+	return ret;
+}
+
+/*
+ * Point the filter table of the transmit pipe at a rule set in system memory (bit 0 clear), or back at the empty
+ * rule set of the driver when there are no rules.
+ */
+int ipa_set_ul_filter(struct device *dev, bool v6, const void *rules, u32 len)
+{
+	struct ipa *ipa = dev_get_drvdata(dev);
+	struct ipa_partition *ft = &ipa->layout[v6 ? MEM_FT_V6 : MEM_FT_V4];
+	struct ipa_dma_obj obj = { }, old;
+	u32 entry;
+	int ret;
+
+	if (len) {
+		ret = ipa_dma_alloc(ipa, &obj, len);
+		if (ret)
+			return ret;
+		memcpy(obj.virt, rules, len);
+		entry = obj.addr;
+	} else {
+		entry = (ipa->layout[MEM_DRV].offset - ft->offset) | 1;
+	}
+
+	/* The header: the bitmap, the global table, then one entry per pipe */
+	ret = ipa_sram_write32(ipa, ft->offset + 4 * (2 + EP_TX), entry);
+	if (ret) {
+		ipa_dma_free(&obj);
+		return ret;
+	}
+
+	old = ipa->ul_flt[v6];
+	ipa->ul_flt[v6] = obj;
+	ipa_dma_free(&old);
+
+	return 0;
 }
 
 static int ipa_probe(struct platform_device *pdev)
