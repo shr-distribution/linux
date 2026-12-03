@@ -28,6 +28,12 @@
 	};
 };
 
+/* The kernel sets up the HS PHY, so USB works without starting from fastboot (SD/extlinux boot) */
+&usb3 {
+	qcom,qscratch-hs-phy;
+	qcom,hs-phy-mux = <&tcsr 0xb000>;
+};
+
 &pmi8994_smbchg {
 	monitored-battery = <&battery>;
 };
