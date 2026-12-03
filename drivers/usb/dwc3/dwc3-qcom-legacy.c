@@ -20,17 +20,23 @@
 #include <linux/usb/of.h>
 #include <linux/reset.h>
 #include <linux/iopoll.h>
+#include <linux/mfd/syscon.h>
+#include <linux/regmap.h>
 #include <linux/usb/hcd.h>
 #include <linux/usb.h>
 #include "core.h"
 
 /* USB QSCRATCH Hardware registers */
 #define QSCRATCH_HS_PHY_CTRL			0x10
+#define COMMONONN				BIT(11)
+#define VBUSVLDEXT0				BIT(13)
+#define FREECLK_SEL				BIT(25)
 #define UTMI_OTG_VBUS_VALID			BIT(20)
 #define SW_SESSVLD_SEL				BIT(28)
 
 #define QSCRATCH_SS_PHY_CTRL			0x30
 #define LANE0_PWR_PRESENT			BIT(24)
+#define REF_SS_PHY_EN				BIT(8)
 
 #define QSCRATCH_GENERAL_CFG			0x08
 #define PIPE_UTMI_CLK_SEL			BIT(0)
@@ -86,6 +92,7 @@ struct dwc3_qcom {
 	struct notifier_block	host_nb;
 
 	enum usb_dr_mode	mode;
+	bool			qscratch_hs_phy;
 	bool			is_suspended;
 	bool			pm_suspended;
 	struct icc_path		*icc_path_ddr;
@@ -123,12 +130,53 @@ static void dwc3_qcom_vbus_override_enable(struct dwc3_qcom *qcom, bool enable)
 				  LANE0_PWR_PRESENT);
 		dwc3_qcom_setbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL,
 				  UTMI_OTG_VBUS_VALID | SW_SESSVLD_SEL);
+		if (qcom->qscratch_hs_phy)
+			dwc3_qcom_setbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL,
+					  VBUSVLDEXT0);
 	} else {
 		dwc3_qcom_clrbits(qcom->qscratch_base, QSCRATCH_SS_PHY_CTRL,
 				  LANE0_PWR_PRESENT);
 		dwc3_qcom_clrbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL,
 				  UTMI_OTG_VBUS_VALID | SW_SESSVLD_SEL);
+		if (qcom->qscratch_hs_phy)
+			dwc3_qcom_clrbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL,
+					  VBUSVLDEXT0);
 	}
+}
+
+/*
+ * MSM8994/MSM8992: the 28nm Synopsys HS PHY has no register block of its own. It is driven through
+ * QSCRATCH, and a TCSR mux decides whether it serves this controller or the legacy ChipIdea one.
+ * The bootloader's fastboot sets this up, but a kernel started without it finds the PHY routed
+ * away and powered down, and the host never sees the device. Same sequence as LK's usb30 driver.
+ */
+static int dwc3_qcom_qscratch_hs_phy_init(struct dwc3_qcom *qcom)
+{
+	struct device_node *np = qcom->dev->of_node;
+	struct regmap *tcsr;
+	unsigned int offset;
+	int ret;
+
+	qcom->qscratch_hs_phy = of_property_read_bool(np, "qcom,qscratch-hs-phy");
+	if (!qcom->qscratch_hs_phy)
+		return 0;
+
+	tcsr = syscon_regmap_lookup_by_phandle_args(np, "qcom,hs-phy-mux", 1, &offset);
+	if (IS_ERR(tcsr)) {
+		if (PTR_ERR(tcsr) != -ENOENT)
+			return dev_err_probe(qcom->dev, PTR_ERR(tcsr), "failed to get HS PHY mux\n");
+	} else {
+		/* route the HS PHY to the Synopsys (dwc3) controller */
+		ret = regmap_update_bits(tcsr, offset, BIT(0), BIT(0));
+		if (ret)
+			return ret;
+	}
+
+	dwc3_qcom_setbits(qcom->qscratch_base, QSCRATCH_SS_PHY_CTRL, REF_SS_PHY_EN);
+	dwc3_qcom_clrbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL, FREECLK_SEL);
+	dwc3_qcom_setbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL, COMMONONN);
+
+	return 0;
 }
 
 static int dwc3_qcom_vbus_notifier(struct notifier_block *nb,
@@ -792,6 +840,10 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 				"qcom,select-utmi-as-pipe-clk");
 	if (ignore_pipe_clk)
 		dwc3_qcom_select_utmi_clk(qcom);
+
+	ret = dwc3_qcom_qscratch_hs_phy_init(qcom);
+	if (ret)
+		goto clk_disable;
 
 	ret = dwc3_qcom_of_register_core(pdev);
 	if (ret) {
