@@ -433,6 +433,11 @@
 			};
 		};
 
+		tcsr: syscon@fd4a0000 {
+			compatible = "qcom,msm8994-tcsr", "syscon";
+			reg = <0xfd4a0000 0x10000>;
+		};
+
 		usb3: usb@f92f8800 {
 			compatible = "qcom,msm8994-dwc3", "qcom,dwc3";
 			reg = <0xf92f8800 0x400>;
