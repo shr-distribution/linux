@@ -362,7 +362,12 @@ go_proc:
 
 	/* write seg size */
 	pce = cmdlistinfo->seg_size;
-	pce->data = sreq->size;
+
+	/* always ensure there is input data. ZLT does not work for bam-ndp */
+	if (sreq->size)
+		pce->data = sreq->size;
+	else
+		pce->data = pce_dev->ce_sps.ce_burst_size;
 
 	return 0;
 }
@@ -856,8 +861,13 @@ go_proc:
 	/* reset encr seg_cfg   */
 	writel_relaxed(0, pce_dev->iobase + CRYPTO_ENCR_SEG_CFG_REG);
 
-	/* write seg_size   */
-	writel_relaxed(sreq->size, pce_dev->iobase + CRYPTO_SEG_SIZE_REG);
+	/*
+	 * write seg_size: always ensure there is input data, ZLT does not
+	 * work for bam-ndp; a 0 byte hash gets one burst of ignore_buffer
+	 * that the auth segment size of 0 leaves out.
+	 */
+	writel_relaxed(sreq->size ? sreq->size : pce_dev->ce_sps.ce_burst_size,
+				pce_dev->iobase + CRYPTO_SEG_SIZE_REG);
 
 	writel_relaxed(pce_dev->reg.crypto_cfg_le, (pce_dev->iobase +
 							CRYPTO_CONFIG_REG));
@@ -3274,6 +3284,13 @@ int qce_process_sha_req(void *handle, struct qce_sha_req *sreq)
 	if (_qce_sps_add_sg_data(pce_dev, areq->src, areq->nbytes,
 						 &pce_dev->ce_sps.in_transfer))
 		goto bad;
+
+	/* always ensure there is input data. ZLT does not work for bam-ndp */
+	if (!areq->nbytes)
+		_qce_sps_add_data(
+			GET_PHYS_ADDR(pce_dev->ce_sps.ignore_buffer),
+			pce_dev->ce_sps.ce_burst_size,
+			&pce_dev->ce_sps.in_transfer);
 	_qce_set_flag(&pce_dev->ce_sps.in_transfer,
 				SPS_IOVEC_FLAG_EOT|SPS_IOVEC_FLAG_NWD);
 
