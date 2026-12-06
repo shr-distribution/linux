@@ -90,6 +90,14 @@ typedef struct sensor_power_info {
 	uint32_t            op_sensor_id;
 	struct sensor_power main_sensor;
 	struct sensor_power sub_sensor;
+	/*
+	 * The SM-T113's camera HAL (camera.sc8830.so, sensor_drv_u's
+	 * Sensor_PowerOn) sends the sensor's I2C address here, and its
+	 * SENSOR_IO_POWER_CFG is _IOWR('R', 20, 0x44). Without this field the
+	 * number was 0x40 bytes, so the power-on never reached this driver.
+	 * The power code does not use it.
+	 */
+	uint8_t             i2c_addr;
 } SENSOR_POWER_CFG_T;
 
 

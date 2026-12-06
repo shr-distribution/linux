@@ -2186,7 +2186,8 @@ LOCAL long sensor_k_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		break;
 
 		default:
-			SENSOR_PRINT("sensor_k_ioctl : Invalid command %x\n", cmd);
+			pr_warn_ratelimited("sensor_k_ioctl : Invalid command %x\n", cmd);
+			ret = -ENOTTY;
 			break;
 	}
 	mutex_unlock(&s_p_sensor_mod->sensor_lock);
