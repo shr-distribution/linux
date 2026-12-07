@@ -9,6 +9,7 @@
  * Copyright (c) 2012-2016, The Linux Foundation. All rights reserved.
  */
 #include <linux/device.h>
+#include <linux/module.h>
 #include <linux/slab.h>
 
 #include "ipa.h"
@@ -16,6 +17,10 @@
 
 #define IPA_FLT_RULE_MAX_SZ	192
 #define IPA_FLT_HANDLE_START	69	/* UL_FILTER_RULE_HANDLE_START */
+
+static int v6_route = 1;
+module_param(v6_route, int, 0644);
+MODULE_PARM_DESC(v6_route, "route table of the IPv6 catch-all: 1 = the modem's WAN path (default); 2 is its local path, which drops global-source packets; -1 = the last IPv4 rule's");
 
 enum {
 	QMI_IPA_IP_TYPE_V4 = 1,
@@ -148,6 +153,20 @@ static u8 *ipa_flt_gen_rule(u8 *b, const u8 *s, const struct ipa_filter_spec_typ
 	return b;
 }
 
+/*
+ * This modem only ever sends IPv4 rules, and IPv6 packets that match no rule take the pipe's default route, back
+ * to the AP: the IPv6-only IMS PDN never reaches the modem. Without IPv6 rules from the modem, add one catch-all
+ * rule that sends IPv6 to the modem route table the IPv4 rules use; the retained QMAP header picks the PDN.
+ */
+static u8 *ipa_flt_gen_v6_default(u8 *b, const u8 *s, u32 route)
+{
+	b = w32(b, BIT(4) | (route & 0x1f) << 21 | BIT(26));	/* ihl_offset_range16[0], routing */
+	b = w8(b, 0);						/* any L4 header: range 0..0xffff at offset 0 */
+	b = w16(b, 0xffff);
+	b = w16(b, 0);
+	return pad(b, s);
+}
+
 int ipa_flt_install(struct device *dev, const struct ipa_install_fltr_rule_req_msg_v01 *req,
 		    struct ipa_install_fltr_rule_resp_msg_v01 *rsp,
 		    struct ipa_fltr_installed_notif_req_msg_v01 *notif)
@@ -155,6 +174,7 @@ int ipa_flt_install(struct device *dev, const struct ipa_install_fltr_rule_req_m
 	u32 num = req->filter_spec_list_valid ? req->filter_spec_list_len : 0;
 	u8 *buf[2], *pos[2];
 	u32 count[2] = { };
+	u32 route = 2;
 	int i, ret = 0;
 
 	num = min_t(u32, num, QMI_IPA_MAX_FILTERS_V01);
@@ -186,6 +206,16 @@ int ipa_flt_install(struct device *dev, const struct ipa_install_fltr_rule_req_m
 		rsp->filter_handle_list[i].filter_handle = IPA_FLT_HANDLE_START + i;
 		notif->filter_index_list[i].filter_handle = IPA_FLT_HANDLE_START + i;
 		notif->filter_index_list[i].filter_index = count[v6]++;
+		if (!v6 && spec->filter_action == 0 && spec->is_routing_table_index_valid)
+			route = spec->route_table_index;
+	}
+
+	if (num && !count[1]) {
+		if (v6_route >= 0)
+			route = v6_route;
+		pos[1] = ipa_flt_gen_v6_default(pos[1], buf[1], route);
+		count[1] = 1;
+		dev_info(dev, "no IPv6 UL filter rules: IPv6 catch-all to route %u\n", route);
 	}
 
 	for (i = 0; i < 2 && !ret; i++) {
