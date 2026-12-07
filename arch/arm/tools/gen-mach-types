@@ -23,8 +23,9 @@ NF == 3 {
 
 
 END	{
+	  n_fn = split(FILENAME, fn, "/");
 	  printf("/*\n");
-	  printf(" * This was automagically generated from %s!\n", FILENAME);
+	  printf(" * This was automagically generated from %s!\n", fn[n_fn]);
 	  printf(" * Do NOT edit\n");
 	  printf(" */\n\n");
 	  printf("#ifndef __ASM_ARM_MACH_TYPE_H\n");
