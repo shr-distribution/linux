@@ -35,6 +35,7 @@
 
 enum {
 	AIF1_PB,
+	AIF1_CAP,	/* WCD9330_EAR_TX_PORT */
 	NUM_CODEC_DAIS,
 };
 
@@ -92,6 +93,13 @@ struct wcd9330_codec {
 	struct wcd9330_slim_ch rx_chs[TOMTOM_RX_MAX];
 	struct wcd9330_dai_data dai[NUM_CODEC_DAIS];
 	int num_rx_port;
+	/* capture */
+	u32 tx_port_value[TOMTOM_TX_MAX];
+	struct wcd9330_slim_ch tx_chs[TOMTOM_TX_MAX];
+	int dmic_1_2_clk_cnt;
+	int dmic_3_4_clk_cnt;
+	int ldo_h_users;
+	int cfilt_users[3];
 };
 
 /*
@@ -117,6 +125,18 @@ static const struct wcd9330_slim_ch wcd9330_rx_chs[TOMTOM_RX_MAX] = {
 	TOMTOM_SLIM_RX_CH(10),
 	TOMTOM_SLIM_RX_CH(11),
 	TOMTOM_SLIM_RX_CH(12),
+};
+
+/* TX slave ports 0..15 (SLIM TX1..TX16); channel 128 + port */
+#define TOMTOM_SLIM_TX_CH(p)	{ .port = (p), .shift = (p) }
+
+static const struct wcd9330_slim_ch wcd9330_tx_chs[TOMTOM_TX_MAX] = {
+	TOMTOM_SLIM_TX_CH(0), TOMTOM_SLIM_TX_CH(1), TOMTOM_SLIM_TX_CH(2),
+	TOMTOM_SLIM_TX_CH(3), TOMTOM_SLIM_TX_CH(4), TOMTOM_SLIM_TX_CH(5),
+	TOMTOM_SLIM_TX_CH(6), TOMTOM_SLIM_TX_CH(7), TOMTOM_SLIM_TX_CH(8),
+	TOMTOM_SLIM_TX_CH(9), TOMTOM_SLIM_TX_CH(10), TOMTOM_SLIM_TX_CH(11),
+	TOMTOM_SLIM_TX_CH(12), TOMTOM_SLIM_TX_CH(13), TOMTOM_SLIM_TX_CH(14),
+	TOMTOM_SLIM_TX_CH(15),
 };
 
 /* 3.10 wcd9330.c: digital_gain / line_gain */
@@ -334,6 +354,8 @@ static int wcd9330_codec_dsm_mux_event(struct snd_soc_dapm_widget *w,
  * CLSH_B1_CTL bits 3/2; that is the register effect here.
  */
 #define WCD9330_CLSH_IDLE		0x00
+#define WCD9330_CLSH_EAR		(1 << 0)
+#define WCD9330_BUCK_VREF_2V		0xff
 #define WCD9330_CLSH_HPHL		(1 << 1)
 #define WCD9330_CLSH_HPHR		(1 << 2)
 #define WCD9330_CLSH_HPH_ST		(WCD9330_CLSH_HPHL | WCD9330_CLSH_HPHR)
@@ -350,6 +372,8 @@ struct wcd9330_reg_mask_val {
 	u8 mask;
 	u8 val;
 };
+
+#include "wcd9330-reg-defaults.h"
 
 static void wcd9330_update_set(struct snd_soc_component *comp,
 			       const struct wcd9330_reg_mask_val *set, int n)
@@ -433,6 +457,32 @@ static void wcd9330_cfg_clsh_param_hph(struct snd_soc_component *comp)
 		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x24 },
 		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x00 },
 		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x25 },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x00 },
+	};
+
+	wcd9330_update_set(comp, reg_set, ARRAY_SIZE(reg_set));
+}
+
+static void wcd9330_cfg_clsh_param_ear(struct snd_soc_component *comp)
+{
+	static const struct wcd9330_reg_mask_val reg_set[] = {
+		{ TOMTOM_A_CDC_CLSH_B1_CTL, 0x80, 0x00 },
+		{ TOMTOM_A_CDC_CLSH_V_PA_HD_EAR, 0x3f, 0x0d },
+		{ TOMTOM_A_CDC_CLSH_V_PA_MIN_EAR, 0x3f, 0x3a },
+		/* 3.10: "Under assumption that EAR load is 10.7ohm" */
+		{ TOMTOM_A_CDC_CLSH_IDLE_EAR_THSD, 0x3f, 0x26 },
+		{ TOMTOM_A_CDC_CLSH_FCLKONLY_EAR_THSD, 0x3f, 0x2c },
+		{ TOMTOM_A_CDC_CLSH_I_PA_FACT_EAR_L, 0xff, 0xa9 },
+		{ TOMTOM_A_CDC_CLSH_I_PA_FACT_EAR_U, 0xff, 0x07 },
+		{ TOMTOM_A_CDC_CLSH_K_ADDR, 0x80, 0x00 },
+		{ TOMTOM_A_CDC_CLSH_K_ADDR, 0x0f, 0x08 },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x1b },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x00 },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x2d },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x00 },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x36 },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x00 },
+		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x37 },
 		{ TOMTOM_A_CDC_CLSH_K_DATA, 0xff, 0x00 },
 	};
 
@@ -527,7 +577,34 @@ static void wcd9330_clsh_state_hph(struct snd_soc_component *comp,
 	}
 }
 
-/* 3.10 wcd9xxx_clsh_fsm — HPHL / HPHR / HPH_ST only. */
+/* 3.10 wcd9xxx_clsh_state_ear: EAR uses the 2 V buck reference. */
+static void wcd9330_clsh_state_ear(struct snd_soc_component *comp,
+				   struct wcd9330_codec *wcd, bool enable)
+{
+	if (enable) {
+		wcd9330_cfg_clsh_param_common(comp);
+		wcd9330_cfg_clsh_param_ear(comp);
+		wcd9330_enable_clsh_block(comp, wcd, true);
+		wcd9330_chargepump_request(comp, wcd, true);
+		wcd9330_enable_anc_delay(comp, true);
+		wcd9330_clsh_comp_req(comp, 4, true);
+		wcd9330_set_buck_mode(comp, WCD9330_BUCK_VREF_2V);
+		wcd9330_enable_buck(comp, wcd, true);
+		wcd9330_set_fclk_get_ncp(comp, wcd, WCD9330_NCP_FCLK8);
+	} else {
+		wcd9330_set_fclk_put_ncp(comp, wcd, WCD9330_NCP_FCLK8);
+		wcd9330_enable_buck(comp, wcd, false);
+		wcd9330_clsh_comp_req(comp, 4, false);
+		wcd9330_chargepump_request(comp, wcd, false);
+		wcd9330_enable_clsh_block(comp, wcd, false);
+	}
+}
+
+/*
+ * 3.10 wcd9xxx_clsh_fsm for EAR, HPHL, HPHR and their mixes. The first path
+ * programs Class H; a second path only adds its compute request
+ * (wcd9xxx_clsh_state_hph_ear), and the last one out turns Class H off.
+ */
 static void wcd9330_clsh_fsm(struct snd_soc_component *comp, u8 req_state,
 			     bool enable, u8 event)
 {
@@ -541,11 +618,20 @@ static void wcd9330_clsh_fsm(struct snd_soc_component *comp, u8 req_state,
 		new_state = old_state | req_state;
 		if (new_state == old_state)
 			return;
-		/* 3.10 hph_st enable is a no-op; first side programs CLSH. */
-		if (old_state == WCD9330_CLSH_IDLE &&
-		    (new_state == WCD9330_CLSH_HPHL ||
-		     new_state == WCD9330_CLSH_HPHR))
-			wcd9330_clsh_state_hph(comp, wcd, true);
+		if (old_state == WCD9330_CLSH_IDLE) {
+			if (req_state == WCD9330_CLSH_EAR)
+				wcd9330_clsh_state_ear(comp, wcd, true);
+			else
+				wcd9330_clsh_state_hph(comp, wcd, true);
+		} else if (req_state == WCD9330_CLSH_EAR) {
+			wcd9330_cfg_clsh_param_ear(comp);
+			wcd9330_clsh_comp_req(comp, 4, true);
+		} else if (old_state == WCD9330_CLSH_EAR) {
+			wcd9330_cfg_clsh_param_hph(comp);
+			wcd9330_clsh_comp_req(comp, 3, true);
+			wcd9330_clsh_comp_req(comp, 2, true);
+		}
+		/* HPHL + HPHR: 3.10 hph_st enable is a no-op */
 		wcd->clsh_state = new_state;
 	} else if (event == WCD9330_CLSH_POST_PA) {
 		if (enable) {
@@ -555,9 +641,17 @@ static void wcd9330_clsh_fsm(struct snd_soc_component *comp, u8 req_state,
 		new_state = old_state & ~req_state;
 		if (new_state == old_state)
 			return;
-		if (old_state == WCD9330_CLSH_HPHL ||
-		    old_state == WCD9330_CLSH_HPHR)
-			wcd9330_clsh_state_hph(comp, wcd, false);
+		if (new_state == WCD9330_CLSH_IDLE) {
+			if (old_state == WCD9330_CLSH_EAR)
+				wcd9330_clsh_state_ear(comp, wcd, false);
+			else
+				wcd9330_clsh_state_hph(comp, wcd, false);
+		} else if (req_state == WCD9330_CLSH_EAR) {
+			wcd9330_clsh_comp_req(comp, 4, false);
+		} else if (new_state == WCD9330_CLSH_EAR) {
+			wcd9330_clsh_comp_req(comp, 3, false);
+			wcd9330_clsh_comp_req(comp, 2, false);
+		}
 		wcd->clsh_state = new_state;
 	}
 }
@@ -643,6 +737,364 @@ static int wcd9330_hph_pa_event(struct snd_soc_dapm_widget *w,
 	}
 	return 0;
 }
+
+/* 3.10 tomtom_codec_ear_dac_event (no compander on this driver) */
+static int wcd9330_ear_dac_event(struct snd_soc_dapm_widget *w,
+				 struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		wcd9330_clsh_fsm(comp, WCD9330_CLSH_EAR, true,
+				 WCD9330_CLSH_PRE_DAC);
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		wcd9330_clsh_fsm(comp, WCD9330_CLSH_EAR, false,
+				 WCD9330_CLSH_POST_PA);
+		usleep_range(5000, 5100);
+		break;
+	}
+	return 0;
+}
+
+/* 3.10 tomtom_codec_enable_ear_pa */
+static int wcd9330_ear_pa_event(struct snd_soc_dapm_widget *w,
+				struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
+
+	if (event == SND_SOC_DAPM_POST_PMU) {
+		wcd9330_clsh_fsm(comp, WCD9330_CLSH_EAR, true,
+				 WCD9330_CLSH_POST_PA);
+		usleep_range(5000, 5100);
+	}
+	return 0;
+}
+
+/* 3.10 tomtom_codec_enable_dmic; w->shift is the DMIC line */
+static int wcd9330_codec_enable_dmic(struct snd_soc_dapm_widget *w,
+				     struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
+	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(comp);
+	u8 clk_en, rate_shift;
+	u16 clk_reg;
+	int *cnt;
+
+	switch (w->shift) {
+	case 1:
+	case 2:
+		clk_en = 0x01;
+		cnt = &wcd->dmic_1_2_clk_cnt;
+		clk_reg = TOMTOM_A_DMIC_B1_CTL;
+		rate_shift = 5;
+		break;
+	case 3:
+	case 4:
+		clk_en = 0x02;
+		cnt = &wcd->dmic_3_4_clk_cnt;
+		clk_reg = TOMTOM_A_DMIC_B2_CTL;
+		rate_shift = 1;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		if (++(*cnt) == 1) {
+			snd_soc_component_update_bits(comp, clk_reg,
+					0x07 << rate_shift,
+					TOMTOM_DMIC_CLK_DIV_2 << rate_shift);
+			snd_soc_component_update_bits(comp, TOMTOM_A_DMIC_B1_CTL,
+						      clk_en, clk_en);
+		}
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		if (*cnt > 0 && --(*cnt) == 0)
+			snd_soc_component_update_bits(comp, TOMTOM_A_DMIC_B1_CTL,
+						      clk_en, 0);
+		break;
+	}
+	return 0;
+}
+
+/* 3.10 __tomtom_codec_enable_ldo_h; MCLK (and with it the bandgap) is a route dependency */
+static int wcd9330_codec_enable_ldo_h(struct snd_soc_dapm_widget *w,
+				      struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
+	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(comp);
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		if (++wcd->ldo_h_users == 1) {
+			snd_soc_component_update_bits(comp, TOMTOM_A_LDO_H_MODE_1,
+						      0x80, 0x80);
+			usleep_range(1000, 1100);
+		}
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		if (wcd->ldo_h_users > 0 && --wcd->ldo_h_users == 0)
+			snd_soc_component_update_bits(comp, TOMTOM_A_LDO_H_MODE_1,
+						      0x80, 0x00);
+		break;
+	}
+	return 0;
+}
+
+static const u16 wcd9330_cfilt_ctl[] = {
+	TOMTOM_A_MICB_CFILT_1_CTL, TOMTOM_A_MICB_CFILT_2_CTL,
+	TOMTOM_A_MICB_CFILT_3_CTL,
+};
+
+/* 3.10 wcd9xxx_resmgr_update_cfilt_usage */
+static void wcd9330_cfilt_usage(struct snd_soc_component *comp,
+				struct wcd9330_codec *wcd, int cfilt, bool inc)
+{
+	if (inc) {
+		if (wcd->cfilt_users[cfilt]++ == 0)
+			snd_soc_component_update_bits(comp,
+					wcd9330_cfilt_ctl[cfilt], 0x80, 0x80);
+	} else if (wcd->cfilt_users[cfilt] > 0 &&
+		   --wcd->cfilt_users[cfilt] == 0) {
+		snd_soc_component_update_bits(comp, wcd9330_cfilt_ctl[cfilt],
+					      0x80, 0x00);
+	}
+}
+
+/*
+ * 3.10 tomtom_codec_enable_micbias, "External" variant (the DMICs: MIC BIAS1
+ * for DMIC1/2, MIC BIAS3 for DMIC3/4). w->shift is the bias number.
+ * Board: bias1 -> CFILT1, bias3 -> CFILT3 (msm8992.dtsi cfilt-sel).
+ */
+static int wcd9330_codec_enable_micbias(struct snd_soc_dapm_widget *w,
+					struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
+	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(comp);
+	u16 ctl, rbias;
+	int cfilt;
+
+	switch (w->shift) {
+	case 1:
+		ctl = TOMTOM_A_MICB_1_CTL;
+		rbias = TOMTOM_A_MICB_1_INT_RBIAS;
+		cfilt = 0;
+		break;
+	case 3:
+		ctl = TOMTOM_A_MICB_3_CTL;
+		rbias = TOMTOM_A_MICB_3_INT_RBIAS;
+		cfilt = 2;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		wcd9330_cfilt_usage(comp, wcd, cfilt, true);
+		/* not internal: register default */
+		snd_soc_component_write(comp, rbias, 0x24);
+		snd_soc_component_update_bits(comp, ctl, 0x80, 0x80);
+		break;
+	case SND_SOC_DAPM_POST_PMU:
+		usleep_range(5000, 5100);
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		snd_soc_component_update_bits(comp, ctl, 0x80, 0x00);
+		wcd9330_cfilt_usage(comp, wcd, cfilt, false);
+		break;
+	}
+	return 0;
+}
+
+/*
+ * 3.10 tomtom_codec_enable_dec without the delayed HPF cut-off work: the
+ * cut-off stays as programmed, the HPF is on while the decimator runs.
+ */
+static int wcd9330_codec_enable_dec(struct snd_soc_dapm_widget *w,
+				    struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
+	u16 reset_reg, vol_cfg, mux_ctl, gain;
+	unsigned int dec;
+
+	if (w->reg == TOMTOM_A_CDC_CLK_TX_CLK_EN_B1_CTL) {
+		reset_reg = TOMTOM_A_CDC_CLK_TX_RESET_B1_CTL;
+		dec = w->shift + 1;
+	} else {
+		reset_reg = TOMTOM_A_CDC_CLK_TX_RESET_B2_CTL;
+		dec = w->shift + 9;
+	}
+	vol_cfg = TOMTOM_A_CDC_TX1_VOL_CTL_CFG + 8 * (dec - 1);
+	mux_ctl = TOMTOM_A_CDC_TX1_MUX_CTL + 8 * (dec - 1);
+	gain = TOMTOM_A_CDC_TX1_VOL_CTL_GAIN + 8 * (dec - 1);
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		/* TX digital mute */
+		snd_soc_component_update_bits(comp, vol_cfg, 0x01, 0x01);
+		snd_soc_component_update_bits(comp, reset_reg, 1 << w->shift,
+					      1 << w->shift);
+		snd_soc_component_update_bits(comp, reset_reg, 1 << w->shift, 0);
+		/* HPF on */
+		snd_soc_component_update_bits(comp, mux_ctl, 0x08, 0x00);
+		break;
+	case SND_SOC_DAPM_POST_PMU:
+		snd_soc_component_update_bits(comp, vol_cfg, 0x01, 0x00);
+		/* apply the digital gain after the decimator is enabled */
+		snd_soc_component_write(comp, gain,
+					snd_soc_component_read(comp, gain));
+		break;
+	case SND_SOC_DAPM_PRE_PMD:
+		snd_soc_component_update_bits(comp, vol_cfg, 0x01, 0x01);
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		snd_soc_component_update_bits(comp, mux_ctl, 0x08, 0x08);
+		break;
+	}
+	return 0;
+}
+
+/* 3.10 wcd9330_put_dec_enum: DMIC inputs need ADC_DMIC_SEL in TXn_MUX_CTL */
+static int wcd9330_put_dec_enum(struct snd_kcontrol *kc,
+				struct snd_ctl_elem_value *uc)
+{
+	struct snd_soc_dapm_widget *w = snd_soc_dapm_kcontrol_to_widget(kc);
+	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
+	struct soc_enum *e = (struct soc_enum *)kc->private_value;
+	unsigned int sel = uc->value.enumerated.item[0];
+	unsigned int dec;
+
+	if (sel >= e->items)
+		return -EINVAL;
+	if (e->reg == TOMTOM_A_CDC_CONN_TX_B2_CTL)
+		dec = 7;
+	else if (e->reg == TOMTOM_A_CDC_CONN_TX_B3_CTL)
+		dec = e->shift_l ? 9 : 8;
+	else
+		dec = 10;
+	/* DEC7..10: items 1 and 2 are DMICs */
+	snd_soc_component_update_bits(comp,
+				      TOMTOM_A_CDC_TX1_MUX_CTL + 8 * (dec - 1),
+				      0x01, (sel == 1 || sel == 2) ? 0x01 : 0x00);
+	return snd_soc_dapm_put_enum_double(kc, uc);
+}
+
+#define WCD9330_DEC_ENUM(xname, xenum) \
+{	.iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname, \
+	.info = snd_soc_info_enum_double, \
+	.get = snd_soc_dapm_get_enum_double, \
+	.put = wcd9330_put_dec_enum, \
+	.private_value = (unsigned long)&xenum }
+
+static int slim_tx_mixer_get(struct snd_kcontrol *kc,
+			     struct snd_ctl_elem_value *uc)
+{
+	struct snd_soc_dapm_widget *w = snd_soc_dapm_kcontrol_to_widget(kc);
+	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(
+					snd_soc_dapm_to_component(w->dapm));
+	struct soc_mixer_control *mc = (struct soc_mixer_control *)kc->private_value;
+
+	uc->value.integer.value[0] = wcd->tx_port_value[mc->shift];
+	return 0;
+}
+
+/* 3.10 slim_tx_mixer_put: the switch puts the TX port on the AIF1 CAP channel list */
+static int slim_tx_mixer_put(struct snd_kcontrol *kc,
+			     struct snd_ctl_elem_value *uc)
+{
+	struct snd_soc_dapm_widget *w = snd_soc_dapm_kcontrol_to_widget(kc);
+	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(
+					snd_soc_dapm_to_component(w->dapm));
+	struct soc_mixer_control *mc = (struct soc_mixer_control *)kc->private_value;
+	u32 port = mc->shift;
+	u32 on = !!uc->value.integer.value[0];
+
+	if (port >= TOMTOM_TX_MAX)
+		return -EINVAL;
+	if (wcd->tx_port_value[port] == on)
+		return 0;
+
+	wcd->tx_port_value[port] = on;
+	list_del_init(&wcd->tx_chs[port].list);
+	if (on)
+		list_add_tail(&wcd->tx_chs[port].list,
+			      &wcd->dai[AIF1_CAP].slim_ch_list);
+
+	snd_soc_dapm_mixer_update_power(w->dapm, kc, on, NULL);
+	return 1;
+}
+
+static const struct snd_kcontrol_new aif1_cap_mixer[] = {
+	SOC_SINGLE_EXT("SLIM TX7", SND_SOC_NOPM, 6, 1, 0,
+		       slim_tx_mixer_get, slim_tx_mixer_put),
+	SOC_SINGLE_EXT("SLIM TX8", SND_SOC_NOPM, 7, 1, 0,
+		       slim_tx_mixer_get, slim_tx_mixer_put),
+};
+
+static const char * const sb_tx7_to_tx10_mux_text[] = {
+	"ZERO", "RMIX1", "RMIX2", "RMIX3", "RMIX4", "RMIX5", "RMIX6", "RMIX7",
+	"DEC1", "DEC2", "DEC3", "DEC4", "DEC5", "DEC6", "DEC7", "DEC8",
+	"DEC9", "DEC10"
+};
+
+static const struct soc_enum sb_tx7_mux_enum =
+	SOC_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_SB_B7_CTL, 0, 18,
+			sb_tx7_to_tx10_mux_text);
+static const struct soc_enum sb_tx8_mux_enum =
+	SOC_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_SB_B8_CTL, 0, 18,
+			sb_tx7_to_tx10_mux_text);
+
+static const struct snd_kcontrol_new sb_tx7_mux =
+	SOC_DAPM_ENUM("SLIM TX7 MUX Mux", sb_tx7_mux_enum);
+static const struct snd_kcontrol_new sb_tx8_mux =
+	SOC_DAPM_ENUM("SLIM TX8 MUX Mux", sb_tx8_mux_enum);
+
+static const char * const dec7_mux_text[] = {
+	"ZERO", "DMIC1", "DMIC6", "ADC1", "ADC6", "ANC1_FB", "ANC2_FB",
+};
+static const char * const dec8_mux_text[] = {
+	"ZERO", "DMIC2", "DMIC5", "ADC2", "ADC5", "ANC1_FB", "ANC2_FB",
+};
+static const char * const dec9_mux_text[] = {
+	"ZERO", "DMIC4", "DMIC5", "ADC2", "ADC3", "ADCMB", "ANC1_FB", "ANC2_FB",
+};
+static const char * const dec10_mux_text[] = {
+	"ZERO", "DMIC3", "DMIC6", "ADC1", "ADC4", "ADCMB", "ANC1_FB", "ANC2_FB",
+};
+
+static const struct soc_enum dec7_mux_enum =
+	SOC_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_B2_CTL, 4, 7, dec7_mux_text);
+static const struct soc_enum dec8_mux_enum =
+	SOC_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_B3_CTL, 0, 7, dec8_mux_text);
+static const struct soc_enum dec9_mux_enum =
+	SOC_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_B3_CTL, 3, 8, dec9_mux_text);
+static const struct soc_enum dec10_mux_enum =
+	SOC_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_B4_CTL, 0, 8, dec10_mux_text);
+
+static const struct snd_kcontrol_new dec7_mux =
+	WCD9330_DEC_ENUM("DEC7 MUX Mux", dec7_mux_enum);
+static const struct snd_kcontrol_new dec8_mux =
+	WCD9330_DEC_ENUM("DEC8 MUX Mux", dec8_mux_enum);
+static const struct snd_kcontrol_new dec9_mux =
+	WCD9330_DEC_ENUM("DEC9 MUX Mux", dec9_mux_enum);
+static const struct snd_kcontrol_new dec10_mux =
+	WCD9330_DEC_ENUM("DEC10 MUX Mux", dec10_mux_enum);
+
+static const struct snd_kcontrol_new dac1_switch[] = {
+	SOC_DAPM_SINGLE("Switch", TOMTOM_A_RX_EAR_EN, 5, 1, 0)
+};
+
+static const char * const ear_pa_gain_text[] = {
+	"POS_6_DB", "POS_4P5_DB", "POS_3_DB", "POS_1P5_DB",
+	"POS_0_DB", "NEG_2P5_DB", "UNDEFINED", "NEG_12_DB"
+};
+
+static const struct soc_enum ear_pa_gain_enum =
+	SOC_ENUM_SINGLE(TOMTOM_A_RX_EAR_GAIN, 5, 8, ear_pa_gain_text);
 
 static int slim_rx_mux_get(struct snd_kcontrol *kc,
 			   struct snd_ctl_elem_value *ucontrol)
@@ -751,12 +1203,21 @@ static const struct snd_kcontrol_new hphl_switch[] = {
 };
 
 static const struct snd_kcontrol_new wcd9330_snd_controls[] = {
-	SOC_SINGLE_SX_TLV("RX1 Digital Volume", TOMTOM_A_CDC_RX1_VOL_CTL_B2_CTL,
-			  0, -84, 40, digital_gain),
-	SOC_SINGLE_SX_TLV("RX2 Digital Volume", TOMTOM_A_CDC_RX2_VOL_CTL_B2_CTL,
-			  0, -84, 40, digital_gain),
+	SOC_SINGLE_S8_TLV("RX1 Digital Volume", TOMTOM_A_CDC_RX1_VOL_CTL_B2_CTL,
+			  -84, 40, digital_gain),
+	SOC_SINGLE_S8_TLV("RX2 Digital Volume", TOMTOM_A_CDC_RX2_VOL_CTL_B2_CTL,
+			  -84, 40, digital_gain),
 	SOC_SINGLE_TLV("HPHL Volume", TOMTOM_A_RX_HPH_L_GAIN, 0, 20, 1, line_gain),
 	SOC_SINGLE_TLV("HPHR Volume", TOMTOM_A_RX_HPH_R_GAIN, 0, 20, 1, line_gain),
+	SOC_ENUM("EAR PA Gain", ear_pa_gain_enum),
+	SOC_SINGLE_S8_TLV("DEC7 Volume", TOMTOM_A_CDC_TX7_VOL_CTL_GAIN,
+			  -84, 40, digital_gain),
+	SOC_SINGLE_S8_TLV("DEC10 Volume", TOMTOM_A_CDC_TX10_VOL_CTL_GAIN,
+			  -84, 40, digital_gain),
+	SOC_SINGLE_S8_TLV("DEC8 Volume", TOMTOM_A_CDC_TX8_VOL_CTL_GAIN,
+			  -84, 40, digital_gain),
+	SOC_SINGLE_S8_TLV("DEC9 Volume", TOMTOM_A_CDC_TX9_VOL_CTL_GAIN,
+			  -84, 40, digital_gain),
 };
 
 static const struct snd_soc_dapm_widget wcd9330_dapm_widgets[] = {
@@ -813,6 +1274,71 @@ static const struct snd_soc_dapm_widget wcd9330_dapm_widgets[] = {
 	SND_SOC_DAPM_SUPPLY("RX_BIAS", SND_SOC_NOPM, 0, 0,
 			    wcd9330_codec_enable_rx_bias,
 			    SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+
+	/* earpiece */
+	SND_SOC_DAPM_MIXER_E("DAC1", TOMTOM_A_RX_EAR_EN, 6, 0, dac1_switch,
+			     ARRAY_SIZE(dac1_switch), wcd9330_ear_dac_event,
+			     SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_MIXER("EAR_PA_MIXER", SND_SOC_NOPM, 0, 0, NULL, 0),
+	SND_SOC_DAPM_PGA_E("EAR PA", TOMTOM_A_RX_EAR_EN, 4, 0, NULL, 0,
+			   wcd9330_ear_pa_event, SND_SOC_DAPM_POST_PMU),
+	SND_SOC_DAPM_OUTPUT("EAR"),
+
+	/* capture: DMIC1 (handset) / DMIC3 (speaker side) -> DEC7 / DEC10 -> SLIM TX7 / TX8 */
+	SND_SOC_DAPM_AIF_OUT("AIF1 CAP", "AIF1 Capture", 0, SND_SOC_NOPM,
+			     AIF1_CAP, 0),
+	SND_SOC_DAPM_MIXER("AIF1_CAP Mixer", SND_SOC_NOPM, AIF1_CAP, 0,
+			   aif1_cap_mixer, ARRAY_SIZE(aif1_cap_mixer)),
+	SND_SOC_DAPM_MUX("SLIM TX7 MUX", SND_SOC_NOPM, 6, 0, &sb_tx7_mux),
+	SND_SOC_DAPM_MUX("SLIM TX8 MUX", SND_SOC_NOPM, 7, 0, &sb_tx8_mux),
+	SND_SOC_DAPM_MUX_E("DEC7 MUX", TOMTOM_A_CDC_CLK_TX_CLK_EN_B1_CTL, 6, 0,
+			   &dec7_mux, wcd9330_codec_enable_dec,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+			   SND_SOC_DAPM_PRE_PMD | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_MUX_E("DEC10 MUX", TOMTOM_A_CDC_CLK_TX_CLK_EN_B2_CTL, 1, 0,
+			   &dec10_mux, wcd9330_codec_enable_dec,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+			   SND_SOC_DAPM_PRE_PMD | SND_SOC_DAPM_POST_PMD),
+	/* each DMIC data line carries two mics: DMIC1/2 share line 1, DMIC3/4 line 2 */
+	SND_SOC_DAPM_MUX_E("DEC8 MUX", TOMTOM_A_CDC_CLK_TX_CLK_EN_B1_CTL, 7, 0,
+			   &dec8_mux, wcd9330_codec_enable_dec,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+			   SND_SOC_DAPM_PRE_PMD | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_MUX_E("DEC9 MUX", TOMTOM_A_CDC_CLK_TX_CLK_EN_B2_CTL, 0, 0,
+			   &dec9_mux, wcd9330_codec_enable_dec,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+			   SND_SOC_DAPM_PRE_PMD | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_INPUT("DMIC1 IN"),
+	SND_SOC_DAPM_INPUT("DMIC2 IN"),
+	SND_SOC_DAPM_INPUT("DMIC3 IN"),
+	SND_SOC_DAPM_INPUT("DMIC4 IN"),
+	SND_SOC_DAPM_ADC_E("DMIC2", NULL, SND_SOC_NOPM, 2, 0,
+			   wcd9330_codec_enable_dmic,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_ADC_E("DMIC4", NULL, SND_SOC_NOPM, 4, 0,
+			   wcd9330_codec_enable_dmic,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_ADC_E("DMIC1", NULL, SND_SOC_NOPM, 1, 0,
+			   wcd9330_codec_enable_dmic,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_ADC_E("DMIC3", NULL, SND_SOC_NOPM, 3, 0,
+			   wcd9330_codec_enable_dmic,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_SUPPLY("MIC BIAS1", SND_SOC_NOPM, 1, 0,
+			    wcd9330_codec_enable_micbias,
+			    SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+			    SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_SUPPLY("MIC BIAS3", SND_SOC_NOPM, 3, 0,
+			    wcd9330_codec_enable_micbias,
+			    SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+			    SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_SUPPLY("LDO_H", SND_SOC_NOPM, 0, 0,
+			    wcd9330_codec_enable_ldo_h,
+			    SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_SUPPLY("CDC_CONN", TOMTOM_A_CDC_CLK_OTHR_CTL, 2, 0,
+			    NULL, 0),
+	SND_SOC_DAPM_SUPPLY("TX_I2S_CLK", TOMTOM_A_CDC_CLK_TX_I2S_CTL, 4, 0,
+			    NULL, 0),
 };
 
 static const struct snd_soc_dapm_route wcd9330_audio_map[] = {
@@ -849,6 +1375,49 @@ static const struct snd_soc_dapm_route wcd9330_audio_map[] = {
 	{ "HPHR", NULL, "HPHR_PA_MIXER" },
 	{ "HEADPHONE", NULL, "HPHL" },
 	{ "HEADPHONE", NULL, "HPHR" },
+
+	/* earpiece (3.10 tomtom audio_map) */
+	{ "DAC1", "Switch", "CLASS_H_DSM MUX" },
+	{ "DAC1", NULL, "RX_BIAS" },
+	{ "EAR_PA_MIXER", NULL, "DAC1" },
+	{ "EAR PA", NULL, "EAR_PA_MIXER" },
+	{ "EAR", NULL, "EAR PA" },
+
+	/* capture */
+	{ "AIF1 CAP", NULL, "MCLK" },
+	{ "AIF1 CAP", NULL, "AIF1_CAP Mixer" },
+	{ "AIF1_CAP Mixer", "SLIM TX7", "SLIM TX7 MUX" },
+	{ "AIF1_CAP Mixer", "SLIM TX8", "SLIM TX8 MUX" },
+	{ "SLIM TX7 MUX", "DEC7", "DEC7 MUX" },
+	{ "SLIM TX7 MUX", "DEC10", "DEC10 MUX" },
+	{ "SLIM TX8 MUX", "DEC7", "DEC7 MUX" },
+	{ "SLIM TX8 MUX", "DEC10", "DEC10 MUX" },
+	{ "SLIM TX7 MUX", "DEC8", "DEC8 MUX" },
+	{ "SLIM TX7 MUX", "DEC9", "DEC9 MUX" },
+	{ "SLIM TX8 MUX", "DEC8", "DEC8 MUX" },
+	{ "SLIM TX8 MUX", "DEC9", "DEC9 MUX" },
+	{ "DEC8 MUX", "DMIC2", "DMIC2" },
+	{ "DEC9 MUX", "DMIC4", "DMIC4" },
+	{ "DEC8 MUX", NULL, "CDC_CONN" },
+	{ "DEC9 MUX", NULL, "CDC_CONN" },
+	{ "DMIC2", NULL, "DMIC2 IN" },
+	{ "DMIC4", NULL, "DMIC4 IN" },
+	{ "DMIC2", NULL, "MIC BIAS1" },
+	{ "DMIC4", NULL, "MIC BIAS3" },
+	{ "SLIM TX7 MUX", NULL, "TX_I2S_CLK" },
+	{ "SLIM TX8 MUX", NULL, "TX_I2S_CLK" },
+	{ "DEC7 MUX", "DMIC1", "DMIC1" },
+	{ "DEC10 MUX", "DMIC3", "DMIC3" },
+	{ "DEC7 MUX", NULL, "CDC_CONN" },
+	{ "DEC10 MUX", NULL, "CDC_CONN" },
+	{ "DMIC1", NULL, "DMIC1 IN" },
+	{ "DMIC3", NULL, "DMIC3 IN" },
+	/* msm8992 audio.dtsi qcom,audio-routing: DMIC1/2 on MIC BIAS1, DMIC3/4 on MIC BIAS3 */
+	{ "DMIC1", NULL, "MIC BIAS1" },
+	{ "DMIC3", NULL, "MIC BIAS3" },
+	{ "MIC BIAS1", NULL, "LDO_H" },
+	{ "MIC BIAS3", NULL, "LDO_H" },
+	{ "LDO_H", NULL, "MCLK" },
 };
 
 static int wcd9330_set_interpolator_rate(struct snd_soc_dai *dai, u8 rx_fs)
@@ -884,7 +1453,70 @@ static int wcd9330_set_interpolator_rate(struct snd_soc_dai *dai, u8 rx_fs)
 	return 0;
 }
 
-/* 3.10 tomtom_codec_enable_int_port — IFD PORT_INT_EN0 for RX ports. */
+/* 3.10 tomtom_set_decimator_rate: the DEC feeding each SLIM TX port runs at the stream rate */
+static void wcd9330_set_decimator_rate(struct snd_soc_dai *dai, u8 tx_fs)
+{
+	struct snd_soc_component *comp = dai->component;
+	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(comp);
+	struct wcd9330_slim_ch *ch;
+	unsigned int val, dec;
+	u32 tx_port;
+
+	list_for_each_entry(ch, &wcd->dai[dai->id].slim_ch_list, list) {
+		tx_port = ch->port + 1;
+		if (tx_port < 1 || tx_port > 10)
+			continue;
+		val = snd_soc_component_read(comp,
+				TOMTOM_A_CDC_CONN_TX_SB_B1_CTL + (tx_port - 1));
+		dec = 0;
+		if (tx_port <= 6) {
+			if ((val & 0x0f) == 0x8)
+				dec = tx_port;
+		} else {
+			val &= 0x1f;
+			if (val >= 0x8 && val <= 0x11)
+				dec = val - 0x8 + 1;
+		}
+		if (dec)
+			snd_soc_component_update_bits(comp,
+				TOMTOM_A_CDC_TX1_CLK_FS_CTL + 8 * (dec - 1),
+				0x07, tx_fs);
+	}
+}
+
+/* 3.10 tomtom_set_tx_sb_port_format */
+static void wcd9330_set_txsb_port_format(struct snd_pcm_hw_params *params,
+					 struct snd_soc_dai *dai)
+{
+	struct snd_soc_component *comp = dai->component;
+	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(comp);
+	struct wcd9330_slim_ch *ch;
+	u8 bit_sel, shift;
+	int port;
+
+	switch (params_format(params)) {
+	case SNDRV_PCM_FORMAT_S16_LE:
+		bit_sel = 0x2;
+		break;
+	case SNDRV_PCM_FORMAT_S24_LE:
+		bit_sel = 0x0;
+		break;
+	default:
+		return;
+	}
+
+	list_for_each_entry(ch, &wcd->dai[dai->id].slim_ch_list, list) {
+		port = ch->ch_num - TOMTOM_SLIM_CH_START;
+		if (port < 0 || port > 9)
+			continue;	/* 3.10: bit width fixed past TX10 */
+		shift = port < 6 ? 4 : 5;
+		snd_soc_component_update_bits(comp,
+				TOMTOM_A_CDC_CONN_TX_SB_B1_CTL + port,
+				0x3 << shift, bit_sel << shift);
+	}
+}
+
+/* 3.10 tomtom_codec_enable_int_port — IFD PORT_INT_EN0 for RX, PORT_INT_TX_EN0 for TX ports. */
 static void wcd9330_enable_int_port(struct wcd9330_codec *wcd,
 				    struct wcd9330_dai_data *dai)
 {
@@ -894,14 +1526,60 @@ static void wcd9330_enable_int_port(struct wcd9330_codec *wcd,
 	int port_num;
 
 	list_for_each_entry(ch, &dai->slim_ch_list, list) {
-		port_num = ch->port - TOMTOM_RX_PORT_START;
-		reg = TOMTOM_SB_PGD_PORT_INT_EN0 + (port_num / 8);
+		if (ch->port >= TOMTOM_RX_PORT_START) {
+			port_num = ch->port - TOMTOM_RX_PORT_START;
+			reg = TOMTOM_SB_PGD_PORT_INT_EN0 + (port_num / 8);
+		} else {
+			port_num = ch->port;
+			reg = TOMTOM_SB_PGD_PORT_INT_TX_EN0 + (port_num / 8);
+		}
 		regmap_read(wcd->if_regmap, reg, &val);
 		if (!(val & BIT(port_num % 8)))
 			regmap_write(wcd->if_regmap, reg,
 				     val | BIT(port_num % 8));
 	}
 }
+
+#define TOMTOM_SB_PGD_PORT_INT_CLR_RX_0		0x38
+#define TOMTOM_SB_PGD_PORT_INT_CLR_TX_0		0x3a
+#define TOMTOM_SB_PGD_PORT_INT_RX_SOURCE0	0x60
+#define TOMTOM_SB_PGD_PORT_INT_TX_SOURCE0	0x70
+
+static void wcd9330_port_irq(struct wcd9330_codec *wcd,
+			     struct wcd9330_dai_data *dai, bool clear,
+			     const char *when)
+{
+	struct wcd9330_slim_ch *ch;
+	unsigned int src = 0;
+	bool rx;
+	int idx;
+
+	list_for_each_entry(ch, &dai->slim_ch_list, list) {
+		rx = ch->port >= TOMTOM_RX_PORT_START;
+		idx = rx ? ch->port - TOMTOM_RX_PORT_START : ch->port;
+		regmap_read(wcd->if_regmap, (rx ? TOMTOM_SB_PGD_PORT_INT_RX_SOURCE0 :
+				TOMTOM_SB_PGD_PORT_INT_TX_SOURCE0) + idx, &src);
+		dev_dbg(wcd->dev, "%s: %s port %d ch %u int source 0x%02x%s%s%s\n",
+			 when, rx ? "RX" : "TX", idx, ch->ch_num, src,
+			 (src & 0x1) ? " OVERFLOW" : "",
+			 (src & 0x2) ? " UNDERFLOW" : "",
+			 (src & 0x4) ? " PORT_CLOSED" : "");
+		if (clear)
+			regmap_write(wcd->if_regmap,
+				(rx ? TOMTOM_SB_PGD_PORT_INT_CLR_RX_0 :
+				 TOMTOM_SB_PGD_PORT_INT_CLR_TX_0) + idx / 8,
+				BIT(idx % 8));
+	}
+}
+
+/*
+ * rx_late: connect + activate the RX (AIF1_PB) channels in trigger START,
+ * after q6afe_dai_prepare has started SLIMBUS_0_RX: the 3.10 order
+ * (afe_port_start, then AIF POST_PMU wcd9xxx_cfg_slim_sch_rx).
+ */
+static bool rx_late = true;
+module_param(rx_late, bool, 0644);
+MODULE_PARM_DESC(rx_late, "activate RX SLIMbus channels after the AFE port starts");
 
 static void wcd9330_slim_stop(struct wcd9330_dai_data *dai_data)
 {
@@ -935,6 +1613,7 @@ static int wcd9330_slim_prepare(struct wcd9330_codec *wcd,
 	if (dai_data->slim_prepared)
 		return 0;
 
+	wcd9330_port_irq(wcd, dai_data, true, "before connect");
 	wcd9330_enable_int_port(wcd, dai_data);
 	ret = slim_stream_prepare(dai_data->sruntime, &dai_data->sconfig);
 	if (ret) {
@@ -970,7 +1649,8 @@ static int wcd9330_slim_start(struct wcd9330_codec *wcd,
 }
 
 static int wcd9330_slim_set_hw_params(struct wcd9330_codec *wcd,
-				      struct wcd9330_dai_data *dai_data)
+				      struct wcd9330_dai_data *dai_data,
+				      int direction)
 {
 	struct slim_stream_config *cfg = &dai_data->sconfig;
 	struct wcd9330_slim_ch *ch;
@@ -982,9 +1662,11 @@ static int wcd9330_slim_set_hw_params(struct wcd9330_codec *wcd,
 		slim_stream_free(dai_data->sruntime);
 		dai_data->sruntime = NULL;
 	}
+	kfree(cfg->chs);
+	cfg->chs = NULL;
 
 	cfg->ch_count = 0;
-	cfg->direction = SNDRV_PCM_STREAM_PLAYBACK;
+	cfg->direction = direction;
 	cfg->port_mask = 0;
 
 	list_for_each_entry(ch, &dai_data->slim_ch_list, list) {
@@ -1000,6 +1682,23 @@ static int wcd9330_slim_set_hw_params(struct wcd9330_codec *wcd,
 	i = 0;
 	list_for_each_entry(ch, &dai_data->slim_ch_list, list) {
 		cfg->chs[i++] = ch->ch_num;
+		if (direction == SNDRV_PCM_STREAM_CAPTURE) {
+			/* 3.10 wcd9xxx_cfg_slim_sch_tx */
+			ret = regmap_write(wcd->if_regmap,
+				TOMTOM_SB_PGD_TX_PORT_MULTI_CHNL_0(ch->port),
+				payload & 0xff);
+			if (!ret)
+				ret = regmap_write(wcd->if_regmap,
+					TOMTOM_SB_PGD_TX_PORT_MULTI_CHNL_1(ch->port),
+					(payload >> 8) & 0xff);
+			if (!ret)
+				ret = regmap_write(wcd->if_regmap,
+					TOMTOM_SB_PGD_TX_PORT_CFG(ch->port),
+					TOMTOM_SLAVE_PORT_WATER_MARK_VAL);
+			if (ret)
+				goto err;
+			continue;
+		}
 		ret = regmap_write(wcd->if_regmap,
 				   TOMTOM_SB_PGD_RX_PORT_MULTI_CHNL_0(ch->port),
 				   payload);
@@ -1086,8 +1785,43 @@ static int wcd9330_hw_params(struct snd_pcm_substream *substream,
 			     struct snd_soc_dai *dai)
 {
 	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(dai->component);
-	u8 rx_fs;
+	u8 rx_fs, tx_fs;
 	int ret;
+
+	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
+		/* 3.10 tomtom_hw_params tx_fs_rate */
+		switch (params_rate(params)) {
+		case 8000:
+			tx_fs = 0x00;
+			break;
+		case 16000:
+			tx_fs = 0x01;
+			break;
+		case 32000:
+			tx_fs = 0x02;
+			break;
+		case 48000:
+			tx_fs = 0x03;
+			break;
+		case 96000:
+			tx_fs = 0x04;
+			break;
+		case 192000:
+			tx_fs = 0x05;
+			break;
+		default:
+			return -EINVAL;
+		}
+		wcd9330_set_decimator_rate(dai, tx_fs);
+		wcd9330_set_txsb_port_format(params, dai);
+		wcd->dai[dai->id].sconfig.rate = params_rate(params);
+		wcd->dai[dai->id].sconfig.bps = params_width(params);
+		ret = wcd9330_slim_set_hw_params(wcd, &wcd->dai[dai->id],
+						 SNDRV_PCM_STREAM_CAPTURE);
+		if (ret)
+			return ret;
+		return wcd9330_slim_prepare(wcd, &wcd->dai[dai->id]);
+	}
 
 	switch (params_rate(params)) {
 	case 8000:
@@ -1116,9 +1850,12 @@ static int wcd9330_hw_params(struct snd_pcm_substream *substream,
 	wcd9330_set_rxsb_port_format(params, dai);
 	wcd->dai[dai->id].sconfig.rate = params_rate(params);
 	wcd->dai[dai->id].sconfig.bps = params_width(params);
-	ret = wcd9330_slim_set_hw_params(wcd, &wcd->dai[dai->id]);
+	ret = wcd9330_slim_set_hw_params(wcd, &wcd->dai[dai->id],
+					 SNDRV_PCM_STREAM_PLAYBACK);
 	if (ret)
 		return ret;
+	if (rx_late)
+		return 0;
 	/* CONNECT_SINK before q6afe_dai_prepare starts SLIMBUS_0_RX */
 	return wcd9330_slim_prepare(wcd, &wcd->dai[dai->id]);
 }
@@ -1137,6 +1874,7 @@ static int wcd9330_trigger(struct snd_pcm_substream *substream, int cmd,
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_SUSPEND:
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+		wcd9330_port_irq(wcd, dai_data, false, "at stop");
 		wcd9330_slim_stop(dai_data);
 		break;
 	}
@@ -1156,13 +1894,12 @@ static int wcd9330_component_prepare(struct snd_soc_component *comp,
 	struct snd_soc_dai *dai;
 	int i, ret;
 
-	if (substream->stream != SNDRV_PCM_STREAM_PLAYBACK)
-		return 0;
-
 	for_each_rtd_codec_dais(rtd, i, dai) {
 		if (dai->component != comp)
 			continue;
 		if (dai->id < 0 || dai->id >= NUM_CODEC_DAIS)
+			continue;
+		if (rx_late && dai->id == AIF1_PB)
 			continue;
 		ret = wcd9330_slim_start(wcd, &wcd->dai[dai->id]);
 		if (ret)
@@ -1178,14 +1915,18 @@ static int wcd9330_set_channel_map(struct snd_soc_dai *dai,
 	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(dai->component);
 	int i;
 
-	if (!rx_slot)
+	if (!rx_slot && !tx_slot)
 		return -EINVAL;
 
-	wcd->num_rx_port = rx_num;
-	for (i = 0; i < rx_num && i < TOMTOM_RX_MAX; i++) {
-		wcd->rx_chs[i].ch_num = rx_slot[i];
-		INIT_LIST_HEAD(&wcd->rx_chs[i].list);
+	/* lists are set up in codec probe; every BE link init calls this */
+	if (rx_slot) {
+		wcd->num_rx_port = rx_num;
+		for (i = 0; i < rx_num && i < TOMTOM_RX_MAX; i++)
+			wcd->rx_chs[i].ch_num = rx_slot[i];
 	}
+	if (tx_slot)
+		for (i = 0; i < tx_num && i < TOMTOM_TX_MAX; i++)
+			wcd->tx_chs[i].ch_num = tx_slot[i];
 	return 0;
 }
 
@@ -1197,12 +1938,25 @@ static int wcd9330_get_channel_map(const struct snd_soc_dai *dai,
 	struct wcd9330_slim_ch *ch;
 	int i = 0;
 
+	if (dai->id == AIF1_CAP) {
+		if (!tx_slot || !tx_num)
+			return -EINVAL;
+		list_for_each_entry(ch, &wcd->dai[dai->id].slim_ch_list, list)
+			tx_slot[i++] = ch->ch_num;
+		*tx_num = i;
+		if (rx_num)
+			*rx_num = 0;
+		return 0;
+	}
+
 	if (!rx_slot || !rx_num)
 		return -EINVAL;
 
 	list_for_each_entry(ch, &wcd->dai[dai->id].slim_ch_list, list)
 		rx_slot[i++] = ch->ch_num;
 	*rx_num = i;
+	if (tx_num)
+		*tx_num = 0;
 	return 0;
 }
 
@@ -1219,6 +1973,20 @@ static struct snd_soc_dai_driver wcd9330_dai[] = {
 		.id = AIF1_PB,
 		.playback = {
 			.stream_name = "AIF1 Playback",
+			.rates = WCD9330_RATES,
+			.formats = WCD9330_FORMATS,
+			.rate_min = 8000,
+			.rate_max = 192000,
+			.channels_min = 1,
+			.channels_max = 2,
+		},
+		.ops = &wcd9330_dai_ops,
+	},
+	{
+		.name = "tomtom_tx1",
+		.id = AIF1_CAP,
+		.capture = {
+			.stream_name = "AIF1 Capture",
 			.rates = WCD9330_RATES,
 			.formats = WCD9330_FORMATS,
 			.rate_min = 8000,
@@ -1366,6 +2134,46 @@ static void wcd9330_codec_init_reg(struct snd_soc_component *comp)
 	};
 
 	wcd9330_update_set(comp, init, ARRAY_SIZE(init));
+}
+
+/*
+ * Capture side of 3.10 tomtom_handle_pdata, tomtom_codec_reg_init_val and
+ * tomtom_1_0_reg_defaults, with the msm8992.dtsi tomtom_codec values.
+ */
+static void wcd9330_codec_init_tx(struct snd_soc_component *comp)
+{
+	static const struct wcd9330_reg_mask_val init[] = {
+		/* LDO_H 3.0 V, always LDO */
+		{ TOMTOM_A_LDO_H_MODE_1, 0x0c, TOMTOM_LDOH_3P0_V << 2 },
+		{ TOMTOM_A_MICB_CFILT_1_VAL, 0xfc, TOMTOM_CFILT_K_1800MV << 2 },
+		{ TOMTOM_A_MICB_CFILT_2_VAL, 0xfc, TOMTOM_CFILT_K_2700MV << 2 },
+		{ TOMTOM_A_MICB_CFILT_3_VAL, 0xfc, TOMTOM_CFILT_K_1800MV << 2 },
+		/* bias1 -> CFILT1, bias2 -> CFILT2, bias3 -> CFILT3 */
+		{ TOMTOM_A_MICB_1_CTL, 0x60, 0x00 << 5 },
+		{ TOMTOM_A_MICB_2_CTL, 0x60, 0x01 << 5 },
+		{ TOMTOM_A_MICB_3_CTL, 0x60, 0x02 << 5 },
+		/* qcom,cdc-micbias1/3-ext-cap: MICBIAS_EXT_BYP_CAP */
+		{ TOMTOM_A_MICB_1_CTL, 0x1e, 0x00 },
+		{ TOMTOM_A_MICB_3_CTL, 0x1e, 0x00 },
+		/* DMIC clocks MCLK / 2 = 4.8 MHz */
+		{ TOMTOM_A_DMIC_B1_CTL, 0xe0, TOMTOM_DMIC_CLK_DIV_2 << 5 },
+		{ TOMTOM_A_DMIC_B2_CTL, 0x70, TOMTOM_DMIC_CLK_DIV_2 << 4 },
+		{ TOMTOM_A_DMIC_B2_CTL, 0x0e, TOMTOM_DMIC_CLK_DIV_2 << 1 },
+		/* 16-bit SLIM TX7 / TX8 */
+		{ TOMTOM_A_CDC_CONN_TX_SB_B7_CTL, 0x60, 0x40 },
+		{ TOMTOM_A_CDC_CONN_TX_SB_B8_CTL, 0x60, 0x40 },
+	};
+	int dec;
+
+	wcd9330_update_set(comp, init, ARRAY_SIZE(init));
+	for (dec = 0; dec < 10; dec++) {
+		snd_soc_component_update_bits(comp,
+				TOMTOM_A_CDC_TX1_DMIC_CTL + 8 * dec,
+				0x07, TOMTOM_DMIC_CLK_DIV_2);
+		/* 1_0 default 0x4a, HPF enabled (bit 3 clear) */
+		snd_soc_component_write(comp,
+				TOMTOM_A_CDC_TX1_MUX_CTL + 8 * dec, 0x42);
+	}
 }
 
 /*
@@ -1544,6 +2352,7 @@ EXPORT_SYMBOL_GPL(wcd9330_afe_set_config);
 static int wcd9330_codec_probe(struct snd_soc_component *component)
 {
 	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(component);
+	unsigned int is_2_0;
 	int i, ret;
 
 	wcd->component = component;
@@ -1555,6 +2364,11 @@ static int wcd9330_codec_probe(struct snd_soc_component *component)
 	memcpy(wcd->rx_chs, wcd9330_rx_chs, sizeof(wcd9330_rx_chs));
 	for (i = 0; i < TOMTOM_RX_MAX; i++)
 		INIT_LIST_HEAD(&wcd->rx_chs[i].list);
+	memcpy(wcd->tx_chs, wcd9330_tx_chs, sizeof(wcd9330_tx_chs));
+	for (i = 0; i < TOMTOM_TX_MAX; i++) {
+		wcd->tx_chs[i].ch_num = TOMTOM_SLIM_CH_START + i;
+		INIT_LIST_HEAD(&wcd->tx_chs[i].list);
+	}
 
 	ret = wcd9330_enable_mclk(wcd, true);
 	if (ret)
@@ -1562,7 +2376,27 @@ static int wcd9330_codec_probe(struct snd_soc_component *component)
 
 	/* 3.10 tomtom_codec_probe: 9.6 MHz in CHIP_CTL[2:1] */
 	snd_soc_component_update_bits(component, TOMTOM_A_CHIP_CTL, 0x06, 0x02);
+	/*
+	 * 3.10 tomtom_update_reg_defaults: common + 1.0 always, 2.0 (SLIMbus
+	 * list) when the chip is not 1.0. Chip ID minor 0x0001 = TomTom 2.0
+	 * (wcd9xxx-core.c wcd9xxx_codecs).
+	 */
+	is_2_0 = snd_soc_component_read(component, TOMTOM_A_CHIP_ID_BYTE_0) |
+		 (snd_soc_component_read(component, TOMTOM_A_CHIP_ID_BYTE_1) << 8);
+	dev_info(component->dev, "WCD9330 TomTom %s register defaults\n",
+		 is_2_0 ? "2.0" : "1.0");
+	wcd9330_update_set(component, wcd9330_reg_defaults,
+			   ARRAY_SIZE(wcd9330_reg_defaults));
+	wcd9330_update_set(component, wcd9330_1_0_reg_defaults,
+			   ARRAY_SIZE(wcd9330_1_0_reg_defaults));
+	if (is_2_0)
+		wcd9330_update_set(component, wcd9330_2_0_reg_defaults,
+				   ARRAY_SIZE(wcd9330_2_0_reg_defaults));
 	wcd9330_codec_init_reg(component);
+	if (is_2_0)
+		wcd9330_update_set(component, wcd9330_codec_2_0_reg_init_val,
+				   ARRAY_SIZE(wcd9330_codec_2_0_reg_init_val));
+	wcd9330_codec_init_tx(component);
 
 	/* 3.10 irq_init: all sources masked until set_jack unmasks JACK_SWITCH */
 	regmap_write(wcd->regmap, TOMTOM_A_INTR_MASK0, 0xff);
@@ -1748,6 +2582,11 @@ static int wcd9330_slim_status(struct slim_device *sdev,
 					       ARRAY_SIZE(wcd9330_dai));
 }
 
+static void wcd9330_slim_remove(struct slim_device *sdev)
+{
+	sdev->status = SLIM_DEVICE_STATUS_DOWN;
+}
+
 static const struct slim_device_id wcd9330_slim_id[] = {
 	{ SLIM_MANF_ID_QCOM, SLIM_PROD_CODE_WCD9330, 0x1, 0x0 },
 	{ }
@@ -1756,9 +2595,10 @@ MODULE_DEVICE_TABLE(slim, wcd9330_slim_id);
 
 static struct slim_driver wcd9330_slim_driver = {
 	.driver = {
-		.name = "wcd9330-slim",
+		.name = WCD9330_SLIM_DRV_NAME,
 	},
 	.probe = wcd9330_slim_probe,
+	.remove = wcd9330_slim_remove,
 	.device_status = wcd9330_slim_status,
 	.id_table = wcd9330_slim_id,
 };
