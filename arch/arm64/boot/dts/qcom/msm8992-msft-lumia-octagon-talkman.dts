@@ -207,3 +207,125 @@
 #include "talkman-sensors.dtsi"
 #include "talkman-mss.dtsi"
 #include "talkman-ipa.dtsi"
+
+&soc {
+	slimbam: dma-controller@fe104000 {
+		compatible = "qcom,bam-v1.7.0";
+		reg = <0xfe104000 0x20000>;
+		interrupts = <GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>;
+		#dma-cells = <1>;
+		qcom,ee = <1>;
+		qcom,num-ees = <2>;
+		num-channels = <31>;
+		qcom,controlled-remotely;
+	};
+
+	slim_msm: slim-ngd@fe12f000 {
+		compatible = "qcom,slim-ngd-v1.5.0";
+		reg = <0xfe12f000 0x2c000>;
+		interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>;
+		/* downstream qcom,apps-ch-pipes = <0x60000000>: pipes 29 (rx) and 30 (tx) */
+		dmas = <&slimbam 29>, <&slimbam 30>;
+		dma-names = "rx", "tx";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		ngd@1 {
+			reg = <1>;
+			#address-cells = <2>;
+			#size-cells = <0>;
+
+			/* downstream elemental-addr [00 00 30 01 17 02] */
+			wcd9330_ifd: ifd@0,0 {
+				compatible = "slim217,130";
+				reg = <0 0>;
+			};
+
+			/* downstream elemental-addr [00 01 30 01 17 02] */
+			wcd9330: codec@1,0 {
+				compatible = "slim217,130";
+				reg = <1 0>;
+
+				slim-ifc-dev = <&wcd9330_ifd>;
+
+				reset-gpios = <&tlmm 68 GPIO_ACTIVE_LOW>;
+
+				clocks = <&divclk1>;
+				clock-names = "mclk";
+
+				/* qcom,cdc-static-supplies of the downstream tomtom_codec; names as wcd9330.c asks */
+				vdd-buck-supply = <&vreg_s5a_2p15>;
+				vdd-tx-h-supply = <&vreg_s4a_1p8>;
+				vdd-rx-h-supply = <&vreg_s4a_1p8>;
+				vdd-px-supply = <&vreg_s4a_1p8>;
+				vdd-a-1p2v-supply = <&vreg_l11a_1p2>;
+				vdd-cx1-supply = <&vreg_l11a_1p2>;
+				vdd-cx2-supply = <&vreg_l11a_1p2>;
+
+				/* downstream wcd9xxx_intc: TLMM GPIO 72 */
+				interrupts-extended = <&tlmm 72 IRQ_TYPE_LEVEL_HIGH>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&wcd_intr_default>;
+
+				#sound-dai-cells = <1>;
+			};
+		};
+	};
+};
+
+/*
+ * Earpiece / headset playback and microphone capture through the WCD9330: SLIMBUS_0_RX (codec AIF1 playback, DAI 0)
+ * and SLIMBUS_0_TX (codec AIF1 capture, DAI 1), with MultiMedia2 as the capture front end. The 3.10 kernel's
+ * msm8994 card used the same back ends (mixer_paths.xml: SLIMBUS_0_RX Audio Mixer MultiMedia1, MultiMedia1 Mixer
+ * SLIM_0_TX).
+ */
+&q6asmdai {
+	dai@1 {
+		reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
+		direction = <Q6ASM_DAI_TX>;
+	};
+};
+
+/ {
+	sound {
+		mm2-dai-link {
+			link-name = "MultiMedia2";
+
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
+			};
+		};
+
+		slim-rx-dai-link {
+			link-name = "SLIM Playback";
+
+			cpu {
+				sound-dai = <&q6afedai SLIMBUS_0_RX>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+
+			codec {
+				sound-dai = <&wcd9330 0>;
+			};
+		};
+
+		slim-tx-dai-link {
+			link-name = "SLIM Capture";
+
+			cpu {
+				sound-dai = <&q6afedai SLIMBUS_0_TX>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+
+			codec {
+				sound-dai = <&wcd9330 1>;
+			};
+		};
+	};
+};
