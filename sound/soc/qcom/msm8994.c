@@ -13,7 +13,7 @@
 #include <sound/jack.h>
 #include "common.h"
 #include "qdsp6/q6afe.h"
-#include "../codecs/wcd9330.h"
+#include "../codecs/wcd9330.h"	/* WCD9330_EAR_TX_PORT */
 
 #define SLIM_MAX_TX_PORTS 16
 #define SLIM_MAX_RX_PORTS 16
@@ -35,6 +35,11 @@ static struct snd_soc_jack_pin msm8994_jack_pins[] = {
 	},
 };
 
+/* Windows ACDB HANDSET_SPKR: AFE 0x4000 (SLIMBUS_0_RX), 1 channel, 48 kHz */
+static bool rx_mono = true;
+module_param(rx_mono, bool, 0644);
+MODULE_PARM_DESC(rx_mono, "SLIMBUS_0_RX (earpiece) as one channel");
+
 static int msm8994_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 				      struct snd_pcm_hw_params *params)
 {
@@ -44,8 +49,13 @@ static int msm8994_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 					SNDRV_PCM_HW_PARAM_CHANNELS);
 	struct snd_mask *fmt = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
 
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+
 	rate->min = rate->max = 48000;
-	channels->min = channels->max = 2;
+	/* SLIMBUS_0_TX: one mic channel (SLIM TX7), DEC7 = DMIC1 or DEC10 = DMIC3 */
+	/* SLIMBUS_0_RX: mono like the Windows ACDB HANDSET_SPKR device (rx_mono) */
+	channels->min = channels->max = (cpu_dai->id == SLIMBUS_0_TX ||
+		(cpu_dai->id == SLIMBUS_0_RX && rx_mono)) ? 1 : 2;
 	snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
 
 	return 0;
@@ -273,7 +283,7 @@ MODULE_DEVICE_TABLE(of, msm_snd_msm8994_dt_match);
 static struct platform_driver msm_snd_msm8994_driver = {
 	.probe  = msm8994_platform_probe,
 	.driver = {
-		.name = "msm-snd-msm8994",
+		.name = MSM8994_SND_DRV_NAME,
 		.of_match_table = msm_snd_msm8994_dt_match,
 	},
 };
