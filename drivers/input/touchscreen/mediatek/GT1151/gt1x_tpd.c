@@ -1113,8 +1113,10 @@ static void tpd_suspend(struct device *h)
 
 #ifdef CONFIG_GTP_GESTURE_WAKEUP
 	gesture_clear_wakeup_data();
-	if (gesture_enabled) {
-		gesture_enter_doze();
+	if (gesture_enabled && gesture_enter_doze() == 0) {
+		/* awake enough to see a gesture, and to wake the system */
+		enable_irq_wake(touch_irq);
+		GTP_INFO("GTP waits for a wakeup gesture");
 	} else
 #endif
 	{
@@ -1160,6 +1162,15 @@ static void tpd_resume(struct device *h)
 	}
 #endif
 	gt1x_irq_disable();
+#ifdef CONFIG_GTP_GESTURE_WAKEUP
+	/* By what suspend did, not by what the switch says now. Out of
+	 * gesture mode there is only a reset. */
+	if (gesture_doze_status != DOZE_DISABLED) {
+		gesture_doze_status = DOZE_DISABLED;
+		disable_irq_wake(touch_irq);
+		ret = gt1x_reset_guitar();
+	} else
+#endif
 	ret = gt1x_wakeup_sleep();
 	if (ret < 0)
 		GTP_ERROR("GTP later resume failed.");

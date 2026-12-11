@@ -70,7 +70,7 @@
 #define TPD_MAX_RESET_COUNT           3
 #define TPD_HAVE_CALIBRATION
 #define TPD_CALIBRATION_MATRIX        {962, 0, 0, 0, 1600, 0, 0, 0}
-#define KEY_GESTURE           KEY_F24	/* customize gesture-key */
+#define KEY_GESTURE           KEY_WAKEUP	/* customize gesture-key */
 #define DEFAULT_MAX_TOUCH_NUM         10
 
 extern int tpd_em_log;

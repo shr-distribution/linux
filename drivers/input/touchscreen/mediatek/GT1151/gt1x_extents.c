@@ -51,10 +51,12 @@ unsigned char hotknot_auth_fw[GT1151_FW_SIZE];
 #ifdef CONFIG_GTP_GESTURE_WAKEUP
 
 #define GESTURE_NODE "goodix_gesture"
+/* What the controller calls a double tap in GTP_REG_WAKEUP_GESTURE. */
+#define GESTURE_DOUBLE_TAP 0xCC
 #define GESTURE_MAX_POINT_COUNT    64
 
 #pragma pack(1)
-struct {
+typedef struct {
 	u8 ic_msg[6];		/*from the first byte */
 	u8 gestures[4];
 	/*80 bytes for extra data */
@@ -97,14 +99,23 @@ static ssize_t gt1x_gesture_data_write(struct file *filp,
 	const char __user *buff, size_t len, loff_t *off)
 {
 	s32 ret = 0;
+	u8 value = 0;
 
 	GTP_DEBUG_FUNC();
 
-	ret = copy_from_user(&gesture_enabled, buff, 1);
+	if (!len)
+		return -EINVAL;
+
+	ret = copy_from_user(&value, buff, 1);
 	if (ret) {
 		GTP_ERROR("copy_from_user failed.");
 		return -EPERM;
 	}
+
+	/* The switch as text, "1" and "0", as well as the byte it always
+	 * took: the character 0 used to count as on. It is looked at when
+	 * the panel suspends. */
+	gesture_enabled = (value != 0 && value != '0');
 
 	GTP_DEBUG("gesture enabled:%x, ret:%d", gesture_enabled, ret);
 
@@ -153,10 +164,11 @@ s32 gesture_event_handler(struct input_dev *dev)
 			  doze_buf[2], doze_buf[3]);
 		if (ret == 0 && doze_buf[0] != 0) {
 			if (!QUERYBIT(gestures_flag, doze_buf[0])) {
-				pr_info("Sorry, this gesture has been disabled.");
+				pr_info("gesture 0x%02X ignored", doze_buf[0]);
 				doze_buf[0] = 0x00;
 				gt1x_i2c_write(GTP_REG_WAKEUP_GESTURE,
 					doze_buf, 1);
+				gesture_enter_doze();
 				return 0;
 			}
 
@@ -212,6 +224,9 @@ s32 gesture_event_handler(struct input_dev *dev)
 			input_sync(dev);
 			input_report_key(dev, KEY_GESTURE, 0);
 			input_sync(dev);
+			/* Whether the display comes on is for userspace to
+			 * decide: until it does, the next gesture counts. */
+			gesture_enter_doze();
 			return 1;
 		}
 		return 0;
@@ -1098,6 +1113,8 @@ s32 gt1x_init_node(void)
 
 	mutex_init(&gesture_data_mutex);
 	memset(gestures_flag, 0, sizeof(gestures_flag));
+	/* The double tap needs no ioctl to be let through. */
+	SETBIT(gestures_flag, GESTURE_DOUBLE_TAP);
 	memset((u8 *) &gesture_data, 0, sizeof(st_gesture_data));
 
 	proc_entry = proc_create(GESTURE_NODE, 0644, NULL, &gt1x_fops);
