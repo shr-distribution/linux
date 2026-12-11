@@ -720,7 +720,27 @@ static int gen_panel_set_bl_level(struct lcd *lcd, int intensity)
 
 	printk("[LCD]set brightness (%d)\n", intensity);
 	
-	lcd->op_cmds[PANEL_BL_SET_BRT_CMD].desc->data[1] = intensity;
+	desc = lcd->op_cmds[PANEL_BL_SET_BRT_CMD].desc;
+	if (!desc || !desc->data) {
+		dev_err(dev, "[LCD] not found brightness level cmd\n");
+		return 0;
+	}
+	/*
+	 * A bridge register write (the SM-T113's VX5B3D, over I2C) is
+	 * 09 29 05 01 40 <reg lo> <reg hi> <value, 4 bytes LE>: put the level
+	 * into the value of gen-panel-backlight-set-brightness-reg. Writing it
+	 * into data[1], as for a DCS brightness command, overwrote the 0x29
+	 * header and the duty never changed (SM-T113 round-49 report).
+	 */
+	if (lcd->set_brt_reg && desc->length >= 11 &&
+	    (desc->data[5] | (desc->data[6] << 8)) == lcd->set_brt_reg) {
+		desc->data[7] = intensity & 0xff;
+		desc->data[8] = (intensity >> 8) & 0xff;
+		desc->data[9] = 0;
+		desc->data[10] = 0;
+	} else {
+		desc->data[1] = intensity;
+	}
 	#if 0	
 	if (!desc) {
 		dev_err(dev, "[LCD] not found brightness level cmd\n");
