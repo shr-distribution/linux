@@ -101,6 +101,7 @@ struct qcom_iommu_dev {
 	struct device		*dev;
 	const struct qcom_iommu_cfg *cfg;
 	struct clk_bulk_data clks[CLK_NUM];
+	bool tbu_off;		/* MSM8994 GPU: resumed without the TBU (GX) clock */
 	void __iomem		*local_base;
 	void __iomem		*global_base;
 	u32			 sec_id;
@@ -1263,7 +1264,24 @@ static int __maybe_unused qcom_iommu_resume(struct device *dev)
 			return ret;
 	}
 
-	ret = clk_bulk_prepare_enable(CLK_NUM, qcom_iommu->clks);
+	/*
+	 * Before the GPU's rails are up (the resumes at bind), the TBU
+	 * clock is OXILI_GFX3D_CLK, which cannot run with OXILI_GX_GDSC
+	 * collapsed: it stuck at 'off' with a WARN for every resume. Those
+	 * resumes only touch the SMMU's registers (iface clock): leave the
+	 * TBU clock out until the GX rail is voted.
+	 */
+	qcom_iommu->tbu_off = qcom_iommu_is_msm8994_gpu(dev) &&
+			      !msm8994_oxili_pre_gpu_voted();
+	if (qcom_iommu->tbu_off) {
+		struct clk *tbu = qcom_iommu->clks[CLK_TBU].clk;
+
+		qcom_iommu->clks[CLK_TBU].clk = NULL;
+		ret = clk_bulk_prepare_enable(CLK_NUM, qcom_iommu->clks);
+		qcom_iommu->clks[CLK_TBU].clk = tbu;
+	} else {
+		ret = clk_bulk_prepare_enable(CLK_NUM, qcom_iommu->clks);
+	}
 	if (ret < 0)
 		return ret;
 
@@ -1332,7 +1350,16 @@ static int __maybe_unused qcom_iommu_suspend(struct device *dev)
 {
 	struct qcom_iommu_dev *qcom_iommu = dev_get_drvdata(dev);
 
-	clk_bulk_disable_unprepare(CLK_NUM, qcom_iommu->clks);
+	if (qcom_iommu->tbu_off) {
+		struct clk *tbu = qcom_iommu->clks[CLK_TBU].clk;
+
+		qcom_iommu->clks[CLK_TBU].clk = NULL;
+		clk_bulk_disable_unprepare(CLK_NUM, qcom_iommu->clks);
+		qcom_iommu->clks[CLK_TBU].clk = tbu;
+		qcom_iommu->tbu_off = false;
+	} else {
+		clk_bulk_disable_unprepare(CLK_NUM, qcom_iommu->clks);
+	}
 
 	return 0;
 }
