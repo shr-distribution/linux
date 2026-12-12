@@ -146,6 +146,22 @@ static u8 gsl_proc_flag;
 
 static int tpd_flag;
 static int tpd_halt;
+
+/*
+ * Double tap to wake. With the switch on, suspend leaves the controller in
+ * the firmware's doze state instead of holding it in reset. Dozing, the
+ * firmware watches for gestures itself and reports one in place of touch
+ * points; the vendor's GSL_GESTURE code below asks a host library that this
+ * tree does not have for the same answer, and is left alone.
+ */
+static bool wake_gesture;
+module_param(wake_gesture, bool, 0644);
+
+/* Latched at suspend, so that resume undoes what suspend did. */
+static bool wake_gesture_suspended;
+
+/* The firmware repeats a gesture record for some ten frames. */
+#define WAKE_GESTURE_HOLDOFF_MS	700
 /*static char eint_flag;*/
 static int touch_irq;
 static struct i2c_client *i2c_client;
@@ -1334,6 +1350,41 @@ static void tpd_up(void)
 	input_report_key(tpd->dev, BTN_TOUCH, 0);
 	input_mt_sync(tpd->dev);
 }
+/* The mailbox the firmware reads its doze command from: page 0x0a, word 0x08. */
+static void gsl_doze(bool on)
+{
+	u8 buf[4] = { 0x0a, 0, 0, 0 };
+
+	i2c_smbus_write_i2c_block_data(i2c_client, 0xf0, 4, buf);
+	buf[0] = 0;
+	buf[1] = 0;
+	buf[2] = on ? 0x01 : 0;
+	buf[3] = 0x5a;
+	i2c_smbus_write_i2c_block_data(i2c_client, 0x08, 4, buf);
+}
+
+/*
+ * A gesture record has 0x5a in the top byte of the word at 0x80, bit 15 set
+ * and the gesture in the byte between: '*' is a double tap.
+ */
+static void gsl_doze_report(const u8 *word)
+{
+	static unsigned long last_wake;
+
+	if (word[3] != 0x5a || !(word[1] & 0x80) || word[2] != '*')
+		return;
+	if (last_wake && time_before(jiffies, last_wake +
+				     msecs_to_jiffies(WAKE_GESTURE_HOLDOFF_MS)))
+		return;
+	last_wake = jiffies ? jiffies : 1;
+
+	pr_info("gslX680: double tap\n");
+	input_report_key(tpd->dev, KEY_WAKEUP, 1);
+	input_sync(tpd->dev);
+	input_report_key(tpd->dev, KEY_WAKEUP, 0);
+	input_sync(tpd->dev);
+}
+
 static void gsl_report_point(struct gsl_touch_info *ti)
 {
 	int tmp = 0;
@@ -1389,6 +1440,13 @@ static void report_data_handle(void)
 #endif
 
 	i2c_smbus_read_i2c_block_data(i2c_client, 0x80, 4, &touch_data[0]);
+	if (wake_gesture_suspended) {
+		gsl_doze_report(touch_data);
+#ifdef GSL_MONITOR
+		i2c_lock_flag = 0;
+#endif
+		return;
+	}
 	point_num = touch_data[0];
 	if (point_num > 0)
 		i2c_smbus_read_i2c_block_data(i2c_client, 0x84, 4, &touch_data[4]);
@@ -1888,6 +1946,8 @@ static int tpd_i2c_probe(struct i2c_client *client,
 			gsl_gesture_init();
 #endif
 
+	input_set_capability(tpd->dev, EV_KEY, KEY_WAKEUP);
+
 	/* enable_irq(touch_irq); */
 	GSL_LOGD("tpd i2c_probe is ok -----------------");
     app_get_ctp_name("gslx1680");
@@ -2003,6 +2063,16 @@ static void tpd_suspend(struct device *h)
 	i2c_lock_flag=0;
 #endif
      tpd_halt = 1;
+	wake_gesture_suspended = wake_gesture;
+	if (wake_gesture_suspended) {
+		/* Out of reset, interrupt on, and able to wake the system. */
+		enable_irq_wake(touch_irq);
+		msleep(50);
+		gsl_doze(true);
+		msleep(50);
+		pr_info("gslX680: dozing for double tap to wake\n");
+		return;
+	}
 #ifdef GSL_GESTURE
 	 if(gsl_gesture_flag == 1){
 		 u8 buf[4];
@@ -2045,6 +2115,22 @@ static void tpd_resume(struct device *h)
 	}
 	GSL_LOGF();
 	//disable_irq(touch_irq);
+	if (wake_gesture_suspended) {
+		/*
+		 * Out of doze the way the vendor code leaves it, and into the
+		 * state an ordinary suspend leaves behind: interrupt off, the
+		 * bring-up below still to come.
+		 */
+		wake_gesture_suspended = false;
+		disable_irq_wake(touch_irq);
+		disable_irq(touch_irq);
+		tpd_gpio_output(GTP_RST_PORT, 0);
+		msleep(20);
+		tpd_gpio_output(GTP_RST_PORT, 1);
+		msleep(20);
+		gsl_doze(false);
+		msleep(15);
+	}
 #ifdef GSL_GESTURE
 	if(gsl_gesture_flag == 1)
 	{
