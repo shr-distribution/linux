@@ -21,6 +21,7 @@
 #include <linux/leds.h>
 #include <linux/pwm.h>
 #include <linux/err.h>
+#include <linux/input/doubletap2wake.h>
 
 #include "mdss_dsi.h"
 
@@ -218,6 +219,13 @@ void mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
 			pr_debug("%s: Reset panel done\n", __func__);
 		}
 	} else {
+		/*
+		 * The touch sensor is part of the panel. For double tap to
+		 * wake leave the panel enabled and out of reset.
+		 */
+		if (dt2w_armed())
+			return;
+
 		if (mdss_panel_id == PANEL_LGE_JDI_ORISE_VIDEO ||
 			mdss_panel_id == PANEL_LGE_JDI_ORISE_CMD ||
 			mdss_panel_id == PANEL_LGE_JDI_NOVATEK_VIDEO ||
@@ -291,6 +299,31 @@ static int mdss_dsi_panel_on(struct mdss_panel_data *pdata)
 	return 0;
 }
 
+/*
+ * For double tap to wake the panel must not enter sleep, the in-cell touch
+ * sensor stops with it. Send "exit sleep" (0x11) in place of "enter sleep"
+ * (0x10) in the off commands, and put 0x10 back for a normal blank.
+ */
+static void mdss_dsi_panel_off_cmds_keep_awake(struct dsi_panel_cmds *pcmds,
+					       bool keep_awake)
+{
+	static int sleep_in_idx = -1;
+	int i;
+
+	if (sleep_in_idx < 0) {
+		for (i = 0; i < pcmds->cmd_cnt; i++) {
+			if (pcmds->cmds[i].dchdr.dlen >= 1 &&
+			    pcmds->cmds[i].dchdr.dlen <= 2 &&
+			    pcmds->cmds[i].payload[0] == 0x10)
+				sleep_in_idx = i;
+		}
+		if (sleep_in_idx < 0)
+			return;
+	}
+
+	pcmds->cmds[sleep_in_idx].payload[0] = keep_awake ? 0x11 : 0x10;
+}
+
 static int mdss_dsi_panel_off(struct mdss_panel_data *pdata)
 {
 	struct mipi_panel_info *mipi;
@@ -310,6 +343,8 @@ static int mdss_dsi_panel_off(struct mdss_panel_data *pdata)
 
 	if (!gpio_get_value(ctrl->disp_en_gpio))
 		return 0;
+
+	mdss_dsi_panel_off_cmds_keep_awake(&ctrl->off_cmds, dt2w_armed());
 
 	if (ctrl->off_cmds.cmd_cnt)
 		mdss_dsi_panel_cmds_send(ctrl, &ctrl->off_cmds);

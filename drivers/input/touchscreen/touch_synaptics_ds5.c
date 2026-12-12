@@ -35,10 +35,14 @@
 #include <linux/of_gpio.h>
 #include <linux/input/touch_synaptics.h>
 #include <linux/lcd_notify.h>
+#include <linux/input/doubletap2wake.h>
 
 #include "SynaImage_ds5.h"
 
 static struct workqueue_struct *synaptics_wq;
+
+/* The touch is left running for double tap to wake during this blank */
+static bool touch_dt2w_awake;
 
 /* RMI4 spec from 511-000405-01 Rev.D
  * Function      Purpose                           See page
@@ -603,6 +607,8 @@ static void *get_touch_handle(struct i2c_client *client)
 	return ts->h_touch;
 }
 
+#define TOUCH_I2C_RETRY	10
+
 /* touch_i2c_read / touch_i2c_write
  *
  * Developer can use these fuctions to communicate with touch_device through I2C.
@@ -623,11 +629,21 @@ static int touch_i2c_read(struct i2c_client *client, u8 reg, int len, u8 *buf)
 			.buf = buf,
 		},
 	};
+	int retry;
 
-	if (i2c_transfer(client->adapter, msgs, 2) < 0) {
-		if (printk_ratelimit())
-			TOUCH_ERR_MSG("transfer error\n");
-		return -EIO;
+	/*
+	 * With double tap to wake the interrupt can arrive while the I2C
+	 * bus is still resuming, so try again before calling it an error.
+	 */
+	for (retry = 0; ; retry++) {
+		if (i2c_transfer(client->adapter, msgs, 2) == 2)
+			break;
+		if (retry == TOUCH_I2C_RETRY) {
+			if (printk_ratelimit())
+				TOUCH_ERR_MSG("transfer error\n");
+			return -EIO;
+		}
+		msleep(10);
 	}
 
 	return 0;
@@ -1670,13 +1686,33 @@ static int lcd_notifier_callback(struct notifier_block *this,
 				msecs_to_jiffies(70));
 		}
 		mutex_unlock(&ts->input_dev->mutex);
+		if (touch_dt2w_awake) {
+			touch_dt2w_awake = false;
+			disable_irq_wake(ts->client->irq);
+		}
+		dt2w_disarm();
 		break;
 	case LCD_EVENT_OFF_START:
+		/*
+		 * Decide once per blank: the panel driver asks dt2w_armed()
+		 * between here and LCD_EVENT_OFF_END. Not while the firmware
+		 * is being written, the touch has to be reset after that.
+		 */
+		if (ts->fw_info.fw_upgrade.is_downloading != UNDER_DOWNLOADING &&
+		    ts->curr_resume_state && dt2w_arm()) {
+			touch_dt2w_awake = true;
+			break;
+		}
 		mutex_lock(&ts->input_dev->mutex);
 		if (!cancel_delayed_work_sync(&ts->work_init))
 			disable_irq(ts->client->irq);
 		break;
 	case LCD_EVENT_OFF_END:
+		if (touch_dt2w_awake) {
+			/* stay powered and let a touch end system suspend */
+			enable_irq_wake(ts->client->irq);
+			break;
+		}
 		synaptics_ts_stop(ts);
 		mutex_unlock(&ts->input_dev->mutex);
 		break;
@@ -1782,6 +1818,10 @@ static int synaptics_ts_probe(
 
 	set_bit(EV_SYN, ts->input_dev->evbit);
 	set_bit(EV_ABS, ts->input_dev->evbit);
+#ifdef CONFIG_TOUCHSCREEN_DOUBLETAP2WAKE
+	/* a double tap on the dark screen is reported here as this key */
+	input_set_capability(ts->input_dev, EV_KEY, KEY_WAKEUP);
+#endif
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 0, 0))
 	set_bit(INPUT_PROP_DIRECT, ts->input_dev->propbit);
 #endif

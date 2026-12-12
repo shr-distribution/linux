@@ -1041,4 +1041,17 @@ config TOUCHSCREEN_CHARGER_NOTIFY
 	  The touch firmware will use this information to decide whether
 	  a new algorithm to reduce the noise impact needs to be applied
 	  or not.
+
+config TOUCHSCREEN_DOUBLETAP2WAKE
+	bool "Double tap to wake for the LG Synaptics in-cell touch driver"
+	depends on TOUCHSCREEN_LGE_SYNAPTICS
+	depends on FB_MSM_MDSS
+	depends on HAS_WAKELOCK
+	help
+	  Reports a double tap on the dark screen as KEY_WAKEUP. While
+	  /sys/android_touch/doubletap2wake is 1 the touch controller and
+	  the panel it is built into are not put to sleep when the display
+	  blanks, which costs standby power.
+
+	  If unsure, say N.
 endif
