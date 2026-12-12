@@ -117,6 +117,23 @@ static int agold_power_setting[] = {
 };
 
 static struct regulator *lcm_ldo;
+
+/*
+ * The touch controller sits in the panel: it shares the panel's supplies and
+ * reset line, and it senses nothing while the panel sleeps. While the touch
+ * side watches for a double tap the panel is therefore only blanked and stays
+ * powered and out of sleep. The touch driver suspends before the panel and
+ * says how it left the controller.
+ */
+bool synaptics_rmi4_wake_gesture_suspended(void);
+bool __weak synaptics_rmi4_wake_gesture_suspended(void)
+{
+	return false;
+}
+
+/* Set while a suspend has left the supplies on, so that resume does not take
+ * a second reference on the regulator. */
+static bool lcm_power_kept;
 static int regulator_inited;
 
 int lcd_ldo_regulator_init(void)
@@ -272,6 +289,10 @@ static void lcm_get_params(struct LCM_PARAMS *params)
 static void lcm_power_on(void)
 {
 	LCM_LOGI("lcm_power_on start\n");
+	if (lcm_power_kept) {
+		lcm_power_kept = false;
+		return;
+	}
 	if (!agold_power_setting[0])
 		agold_gpio_set(agold_power_setting[2], 1);
 
@@ -351,6 +372,12 @@ static void lcm_suspend(void)
 
 	data = 0x280500;
 	dsi_set_cmdq(&data, 1, 1);
+	lcm_power_kept = synaptics_rmi4_wake_gesture_suspended();
+	if (lcm_power_kept) {
+		pr_info("A61Qwerty46: %s: panel kept out of sleep for double tap to wake\n",
+			__func__);
+		return;
+	}
 	data = 0x100500;
 	dsi_set_cmdq(&data, 1, 1);
 	MDELAY(20);

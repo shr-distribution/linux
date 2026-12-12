@@ -189,6 +189,46 @@ static struct synaptics_dsx_cap_button_map cap_button_map = {
 	.map = cap_button_codes,
 };
 
+/*
+ * Whether the suspend in progress left the controller watching for a double
+ * tap. Latched when the touch side suspends: a write to wake_gesture while
+ * the display is off must not make resume take a different path than suspend
+ * did, and the panel driver, which goes down after us, has to get the same
+ * answer.
+ */
+static bool wake_gesture_suspended;
+
+/*
+ * The controller sits in the panel and senses nothing while the panel sleeps,
+ * so the panel driver asks before it puts the panel to sleep and cuts the
+ * supplies and the reset line the two share.
+ */
+bool synaptics_rmi4_wake_gesture_suspended(void);
+bool synaptics_rmi4_wake_gesture_suspended(void)
+{
+	return wake_gesture_suspended;
+}
+
+/*
+ * The firmware of this controller (the BlackBerry Passport's) has no double
+ * tap, so the taps are counted here from ordinary finger reports while the
+ * display is off. Distances are in sensor units, about 40 to the millimetre.
+ */
+#define HOST_TAP_MAX_MS		300
+#define HOST_TAP_GAP_MS		500
+#define HOST_TAP_SLOP		200
+#define HOST_TAP_DISTANCE	600
+
+static struct {
+	bool down;
+	bool bad;
+	bool have_tap;
+	unsigned long down_at;
+	unsigned long tap_at;
+	int x0, y0;
+	int tap_x, tap_y;
+} host_tap;
+
 #ifdef CONFIG_OF_TOUCH
 static unsigned int touch_irq = 0;
 u8 tpd_intr_type = 0;
@@ -1316,6 +1356,80 @@ exit:
  * necessary coordinate manipulation, reports the finger data to
  * the input subsystem, and returns the number of fingers detected.
  */
+static int synaptics_rmi4_host_double_tap(struct synaptics_rmi4_data *rmi4_data,
+		struct synaptics_rmi4_fn *fhandler)
+{
+	struct synaptics_rmi4_f12_extra_data *extra_data =
+		(struct synaptics_rmi4_f12_extra_data *)fhandler->extra;
+	struct synaptics_rmi4_f12_finger_data f[2];
+	bool first, second;
+	int x, y;
+
+	memset(f, 0, sizeof(f));
+	if (synaptics_rmi4_i2c_read(rmi4_data,
+			fhandler->full_addr.data_base + extra_data->data1_offset,
+			(unsigned char *)f, sizeof(f)) < 0)
+		return 0;
+
+	first = f[0].object_type_and_status & MASK_1BIT;
+	second = f[1].object_type_and_status & MASK_1BIT;
+	x = (f[0].x_msb << 8) | f[0].x_lsb;
+	y = (f[0].y_msb << 8) | f[0].y_lsb;
+
+	if (first) {
+		if (!host_tap.down) {
+			host_tap.down = true;
+			host_tap.bad = false;
+			host_tap.down_at = jiffies;
+			host_tap.x0 = x;
+			host_tap.y0 = y;
+		} else if (abs(x - host_tap.x0) > HOST_TAP_SLOP ||
+			   abs(y - host_tap.y0) > HOST_TAP_SLOP) {
+			host_tap.bad = true;
+		}
+		/* A second finger makes it something other than a tap. */
+		if (second)
+			host_tap.bad = true;
+		return 0;
+	}
+
+	if (second) {
+		host_tap.have_tap = false;
+		host_tap.bad = true;
+		return 0;
+	}
+
+	if (!host_tap.down)
+		return 0;
+	host_tap.down = false;
+
+	if (host_tap.bad || time_after(jiffies, host_tap.down_at +
+				       msecs_to_jiffies(HOST_TAP_MAX_MS))) {
+		host_tap.have_tap = false;
+		return 0;
+	}
+
+	if (host_tap.have_tap &&
+	    time_before(jiffies, host_tap.tap_at +
+			msecs_to_jiffies(HOST_TAP_GAP_MS)) &&
+	    abs(host_tap.x0 - host_tap.tap_x) < HOST_TAP_DISTANCE &&
+	    abs(host_tap.y0 - host_tap.tap_y) < HOST_TAP_DISTANCE) {
+		host_tap.have_tap = false;
+		TP_LOGI("double tap at %d,%d\n", host_tap.x0, host_tap.y0);
+		input_report_key(rmi4_data->input_dev, KEY_WAKEUP, 1);
+		input_sync(rmi4_data->input_dev);
+		input_report_key(rmi4_data->input_dev, KEY_WAKEUP, 0);
+		input_sync(rmi4_data->input_dev);
+		return 0;
+	}
+
+	host_tap.have_tap = true;
+	host_tap.tap_at = jiffies;
+	host_tap.tap_x = host_tap.x0;
+	host_tap.tap_y = host_tap.y0;
+	return 0;
+}
+
 static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 		struct synaptics_rmi4_fn *fhandler)
 {
@@ -1344,6 +1458,8 @@ static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 	extra_data = (struct synaptics_rmi4_f12_extra_data *)fhandler->extra;
 	size_of_2d_data = sizeof(struct synaptics_rmi4_f12_finger_data);
 
+	if (wake_gesture_suspended)
+		return synaptics_rmi4_host_double_tap(rmi4_data, fhandler);
 
 	if (rmi4_data->sensor_sleep && rmi4_data->enable_wakeup_gesture) {
 		retval = synaptics_rmi4_i2c_read(rmi4_data,
@@ -2942,6 +3058,7 @@ static void synaptics_rmi4_set_params(struct synaptics_rmi4_data *rmi4_data)
 		set_bit(KEY_POWER, rmi4_data->input_dev->keybit);
 		input_set_capability(rmi4_data->input_dev, EV_KEY, KEY_POWER);
 	}
+	input_set_capability(rmi4_data->input_dev, EV_KEY, KEY_WAKEUP);
 	return;
 }
 
@@ -3676,8 +3793,9 @@ static void synaptics_rmi4_f12_wg(struct synaptics_rmi4_data *rmi4_data,
 	return;
 }
 
-static void synaptics_rmi4_wakeup_gesture(struct synaptics_rmi4_data *rmi4_data,
-		bool enable)
+/* Kept for firmware that has a wake gesture of its own; the Titan's has none. */
+static void __maybe_unused synaptics_rmi4_wakeup_gesture(
+		struct synaptics_rmi4_data *rmi4_data, bool enable)
 {
 	if (rmi4_data->f11_wakeup_gesture)
 		synaptics_rmi4_f11_wg(rmi4_data, enable);
@@ -3706,8 +3824,15 @@ static void synaptics_rmi4_suspend(struct device *dev)
 	if (rmi4_data->staying_awake)
 		return ;
 
-	if (rmi4_data->enable_wakeup_gesture) {
-		synaptics_rmi4_wakeup_gesture(rmi4_data, true);
+	/*
+	 * Armed: the controller stays in its normal reporting mode with its
+	 * interrupt on, and the report path counts taps instead of passing
+	 * fingers on. The firmware's own gesture mode is of no use here.
+	 */
+	wake_gesture_suspended = rmi4_data->enable_wakeup_gesture;
+	if (wake_gesture_suspended) {
+		memset(&host_tap, 0, sizeof(host_tap));
+		enable_irq_wake(touch_irq);
 		goto exit;
 	}
 
@@ -3755,9 +3880,13 @@ static void synaptics_rmi4_resume(struct device *dev)
 	if (rmi4_data->staying_awake)
 		return ;
 
-	if (rmi4_data->enable_wakeup_gesture) {
-		synaptics_rmi4_wakeup_gesture(rmi4_data, false);
-		goto exit;
+	/*
+	 * The panel's init has pulsed the reset line the controller shares, so
+	 * this path needs the same bring-up as a cold one.
+	 */
+	if (wake_gesture_suspended) {
+		wake_gesture_suspended = false;
+		disable_irq_wake(touch_irq);
 	}
 
 	synaptics_rmi4_sleep_enable(rmi4_data, false);
@@ -3767,7 +3896,6 @@ static void synaptics_rmi4_resume(struct device *dev)
 		TP_LOGE("Failed to reinit device\n");
 		return ;
 	}
-exit:
 	mutex_lock(&exp_data.mutex);
 	if (!list_empty(&exp_data.list)) {
 		list_for_each_entry(exp_fhandler, &exp_data.list, link)
