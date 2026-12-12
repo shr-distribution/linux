@@ -38,6 +38,19 @@
 	monitored-battery = <&battery>;
 };
 
+&pmi8994_haptics {
+	/* an ERM; values from the Windows driver config (qchwnhaptics8994) */
+	qcom,actuator-type = <HAP_TYPE_ERM>;
+	qcom,wave-shape = <HAP_WAVE_SINE>;
+	qcom,play-mode = <HAP_PLAY_BUFFER>;
+	qcom,wave-play-rate-us = <4875>;
+	qcom,vmax-microvolt = <2820000>;
+	qcom,lra-auto-res-mode = <HAP_AUTO_RES_NONE>;
+	qcom,brake-pattern = /bits/ 8 <0x3 0x2 0x1 0x0>;
+
+	status = "okay";
+};
+
 &pmi8994_fg {
 	monitored-battery = <&battery>;
 	qcom,battery-type = "microsoft_bvt5e_3000mah";
