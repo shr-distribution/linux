@@ -329,3 +329,48 @@
 		};
 	};
 };
+
+/*
+ * The firmware is PSCI 1.0 with the original power_state format. Core power
+ * collapse (C3 in the DSDT's MicroPEP tables) works; cluster states are
+ * rejected, so only the core state is described.
+ */
+&{/cpus} {
+	idle-states {
+		entry-method = "psci";
+
+		cpu_pc: cpu-sleep-0 {
+			compatible = "arm,idle-state";
+			idle-state-name = "power-collapse";
+			arm,psci-suspend-param = <0x00010003>;
+			entry-latency-us = <250>;
+			exit-latency-us = <250>;
+			min-residency-us = <2700>;
+			local-timer-stop;
+		};
+	};
+};
+
+&cpu0 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu1 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu2 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu3 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu4 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu5 {
+	cpu-idle-states = <&cpu_pc>;
+};
