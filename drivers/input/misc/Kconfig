@@ -213,6 +213,18 @@ config INPUT_PM8941_PWRKEY
 	  To compile this driver as a module, choose M here: the module
 	  will be called pm8941-pwrkey.
 
+config INPUT_QCOM_SPMI_HAPTICS
+	tristate "Qualcomm SPMI PMIC haptics support"
+	depends on MFD_SPMI_PMIC || COMPILE_TEST
+	select INPUT_FF_MEMLESS
+	help
+	  This option enables support for the haptics (vibration motor) block
+	  found in Qualcomm PMICs such as PMI8994 and PMI8998, through the
+	  ff-memless interface of the input framework.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called qcom-spmi-haptics.
+
 config INPUT_PM8XXX_VIBRATOR
 	tristate "Qualcomm PM8XXX vibrator support"
 	depends on MFD_PM8XXX || MFD_SPMI_PMIC
