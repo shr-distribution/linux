@@ -9,10 +9,24 @@
  * patch "thermal/drivers/qcom/tsens: add MSM8992".
  *
  * Sensors per CPU from the 3.10 qcom,msm-thermal node (qcom,cpu-sensors):
- * CPU0/1 hw 7, CPU2 hw 9, CPU3 hw 10, CPU4 hw 13, CPU5 hw 14. Every zone gets
- * the stock reset temperature (qcom,therm-reset-temp = <115>) as its critical
- * trip; the kernel then shuts the phone down.
+ * CPU0/1 hw 7, CPU2 hw 9, CPU3 hw 10, CPU4 hw 13, CPU5 hw 14, GPU hw 11 and 12.
+ *
+ * The trips are the _PSV and _CRT of the Lumia 950's own DSDT thermal zones:
+ * - A53 cluster 85 degC (TZ0), A57 cluster 80 degC (TZ2), GPU 80 degC (TZ20,
+ *   TZ21), critical at 115 degC (TZ99);
+ * - sensor 9: A57s from 70 degC (TZ82), A53s from 75 degC (TZ83), all CPUs
+ *   from 78 degC (TZ89);
+ * - SYS_THERM1: CPUs and GPU from 51 degC (TZ69), critical at 56 degC (TZ61);
+ * - SYS_THERM2: CPUs and GPU from 63 degC (TZ59), critical at 68 degC (TZ51).
+ * The highest cooling states are the zones' minimum throttle limits (_DSM
+ * 14d399cd-7a27-4b18-8fb4-7cb7b9f4e500, function 1), in percent of the top
+ * speed, as the slowest OPP that is not below them: TZ82 54 %, TZ83 56 %,
+ * TZ2 34 %, TZ59 and TZ69 25 %. The other zones have none.
+ * Not described: the 90 degC critical limit of sensor 9 (TZ89), and the
+ * charging and display limits on the board thermistors.
  */
+#include <dt-bindings/thermal/thermal.h>
+
 &soc {
 	qfprom: qfprom@fc4bc000 {
 		compatible = "qcom,msm8994-qfprom", "qcom,qfprom";
@@ -42,7 +56,7 @@
 	};
 };
 
-#define BULLHEAD_TZ(_name, _hw)						\
+#define TSENS_TZ(_name, _hw)						\
 	_name {								\
 		polling-delay-passive = <250>;				\
 		polling-delay = <1000>;					\
@@ -58,18 +72,236 @@
 
 / {
 	thermal-zones {
-		BULLHEAD_TZ(tsens0-thermal, 0);
-		BULLHEAD_TZ(tsens1-thermal, 1);
-		BULLHEAD_TZ(tsens2-thermal, 2);
-		BULLHEAD_TZ(tsens3-thermal, 3);
-		BULLHEAD_TZ(tsens4-thermal, 4);
-		BULLHEAD_TZ(tsens5-thermal, 5);
-		BULLHEAD_TZ(cpu0-1-thermal, 7);
-		BULLHEAD_TZ(cpu2-thermal, 9);
-		BULLHEAD_TZ(cpu3-thermal, 10);
-		BULLHEAD_TZ(tsens11-thermal, 11);
-		BULLHEAD_TZ(tsens12-thermal, 12);
-		BULLHEAD_TZ(cpu4-thermal, 13);
-		BULLHEAD_TZ(cpu5-thermal, 14);
+		TSENS_TZ(tsens0-thermal, 0);
+		TSENS_TZ(tsens1-thermal, 1);
+		TSENS_TZ(tsens2-thermal, 2);
+		TSENS_TZ(tsens3-thermal, 3);
+		TSENS_TZ(tsens4-thermal, 4);
+		TSENS_TZ(tsens5-thermal, 5);
+		TSENS_TZ(cpu0-1-thermal, 7);
+		TSENS_TZ(cpu2-thermal, 9);
+		TSENS_TZ(cpu3-thermal, 10);
+		TSENS_TZ(tsens11-thermal, 11);
+		TSENS_TZ(tsens12-thermal, 12);
+		TSENS_TZ(cpu4-thermal, 13);
+		TSENS_TZ(cpu5-thermal, 14);
+	};
+};
+
+&{/thermal-zones/cpu0-1-thermal} {
+	trips {
+		cpu0_1_passive: cpu0-1-passive {
+			temperature = <85000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu0_1_passive>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&{/thermal-zones/cpu2-thermal} {
+	trips {
+		cpu2_a57_passive: cpu2-a57-passive {
+			temperature = <70000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+
+		cpu2_a53_passive: cpu2-a53-passive {
+			temperature = <75000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+
+		cpu2_passive: cpu2-passive {
+			temperature = <78000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu2_a57_passive>;
+			cooling-device = <&cpu4 THERMAL_NO_LIMIT 6>;
+		};
+
+		map1 {
+			trip = <&cpu2_a53_passive>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT 3>;
+		};
+
+		map2 {
+			trip = <&cpu2_passive>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&{/thermal-zones/cpu3-thermal} {
+	trips {
+		cpu3_passive: cpu3-passive {
+			temperature = <85000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu3_passive>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&{/thermal-zones/cpu4-thermal} {
+	trips {
+		cpu4_passive: cpu4-passive {
+			temperature = <80000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu4_passive>;
+			cooling-device = <&cpu4 THERMAL_NO_LIMIT 10>;
+		};
+	};
+};
+
+&{/thermal-zones/cpu5-thermal} {
+	trips {
+		cpu5_passive: cpu5-passive {
+			temperature = <80000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu5_passive>;
+			cooling-device = <&cpu4 THERMAL_NO_LIMIT 10>;
+		};
+	};
+};
+
+&{/thermal-zones/tsens11-thermal} {
+	trips {
+		gpu0_passive: gpu0-passive {
+			temperature = <80000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&gpu0_passive>;
+			cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&{/thermal-zones/tsens12-thermal} {
+	trips {
+		gpu1_passive: gpu1-passive {
+			temperature = <80000>;
+			hysteresis = <2000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&gpu1_passive>;
+			cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+/ {
+	sys_therm1: sys-therm1 {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&pm8994_vadc VADC_LR_MUX4_PU1_AMUX_THM1>;
+		io-channel-names = "sensor-channel";
+	};
+
+	sys_therm2: sys-therm2 {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&pm8994_vadc VADC_LR_MUX5_PU1_AMUX_THM2>;
+		io-channel-names = "sensor-channel";
+	};
+
+	thermal-zones {
+		sys-therm1-thermal {
+			polling-delay-passive = <2000>;
+			polling-delay = <5000>;
+			thermal-sensors = <&sys_therm1>;
+
+			trips {
+				sys_therm1_passive: passive {
+					temperature = <51000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
+				critical {
+					temperature = <56000>;
+					hysteresis = <1000>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&sys_therm1_passive>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu4 THERMAL_NO_LIMIT 11>,
+							 <&gpu THERMAL_NO_LIMIT 4>;
+				};
+			};
+		};
+
+		sys-therm2-thermal {
+			polling-delay-passive = <2000>;
+			polling-delay = <5000>;
+			thermal-sensors = <&sys_therm2>;
+
+			trips {
+				sys_therm2_passive: passive {
+					temperature = <63000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
+				critical {
+					temperature = <68000>;
+					hysteresis = <1000>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&sys_therm2_passive>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu4 THERMAL_NO_LIMIT 11>,
+							 <&gpu THERMAL_NO_LIMIT 4>;
+				};
+			};
+		};
 	};
 };
