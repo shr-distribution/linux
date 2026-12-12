@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/input/qcom,spmi-haptics.h>
 #include <dt-bindings/spmi/spmi.h>
 
 &spmi_bus {
@@ -140,6 +141,16 @@
 
 			qcom,cabc;
 			qcom,external-pfet;
+
+			status = "disabled";
+		};
+
+		pmi8994_haptics: haptics@c000 {
+			compatible = "qcom,pmi8994-haptics";
+			reg = <0xc000>;
+			interrupts = <0x3 0xc0 0x0 IRQ_TYPE_EDGE_BOTH>,
+				     <0x3 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
+			interrupt-names = "short", "play";
 
 			status = "disabled";
 		};
