@@ -43,6 +43,9 @@
 #include <asm/io.h>
 #include <linux/power_supply.h>
 #include <linux/pinctrl/consumer.h>
+#include <linux/hrtimer.h>
+#include <linux/ktime.h>
+#include <linux/wait.h>
 #ifdef CONFIG_MACH_PXA_SAMSUNG
 #include <linux/sec-common.h>
 #endif
@@ -438,6 +441,32 @@ static u16 m_prev_optional_mode = 0;
 static struct workqueue_struct *esd_tmr_workqueue;
 #endif
 
+/*
+ * Double tap to wake. The BT541 firmware has no gesture of its own that we
+ * know of, so with /sys/module/zinitix_bt541_ts/parameters/dt2w at 1 the
+ * controller is left powered and scanning when the display blanks, and the
+ * taps are counted here. A double tap is reported as KEY_WAKEUP.
+ */
+#define BT541_DT2W_TAP_MS	300	/* down to up */
+#define BT541_DT2W_GAP_MS	500	/* up to next down */
+#define BT541_DT2W_RADIUS	80	/* touch units, pixels here */
+#define BT541_DT2W_HOLD_MS	1500	/* awake after a touch */
+
+static bool dt2w;
+module_param(dt2w, bool, 0644);
+MODULE_PARM_DESC(dt2w, "Report a double tap on the dark screen as KEY_WAKEUP");
+
+struct bt541_dt2w {
+	bool	down;		/* a finger is on the panel */
+	bool	spoiled;	/* this contact is not a tap: moved or >1 finger */
+	bool	have_tap;	/* one tap seen, waiting for the second */
+	bool	tap_pos_valid;	/* false for a tap that only woke us up */
+	s64	down_ms;
+	s64	tap_ms;
+	int	down_x, down_y;
+	int	tap_x, tap_y;
+};
+
 struct coord {
 	u16	x;
 	u16	y;
@@ -574,6 +603,10 @@ struct bt541_ts_info {
 	struct regulator *vdd_en;
 	bool device_enabled;
 	bool checkUMSmode;
+	struct bt541_dt2w tap;
+	bool dt2w_dark;		/* blanked with dt2w on: awake, counting taps */
+	bool pm_suspended;	/* between the system suspend and resume callbacks */
+	wait_queue_head_t pm_wait;
 };
 /* Dummy touchkey code */
 #define KEY_DUMMY_HOME1		249
@@ -2410,12 +2443,149 @@ static void clear_report_data(struct bt541_ts_info *info)
 #define	PALM_REJECT_WIDTH	255
 #define PALM_MINOR_WIDTH	20
 
+/* Time that keeps counting across system suspend, unlike jiffies. */
+static s64 bt541_dt2w_now(void)
+{
+	return ktime_to_ms(ktime_get_boottime());
+}
+
+static bool bt541_dt2w_near(int a, int b)
+{
+	return abs(a - b) <= BT541_DT2W_RADIUS;
+}
+
+/*
+ * One report from the dark panel: the number of fingers on it and where the
+ * first of them is. True when it completes a double tap.
+ */
+static bool bt541_dt2w_frame(struct bt541_dt2w *t, int fingers, int x, int y)
+{
+	s64 now = bt541_dt2w_now();
+
+	if (fingers) {
+		if (!t->down) {
+			t->down = true;
+			t->spoiled = false;
+			t->down_ms = now;
+			t->down_x = x;
+			t->down_y = y;
+		}
+		if (fingers > 1 || !bt541_dt2w_near(x, t->down_x) ||
+		    !bt541_dt2w_near(y, t->down_y))
+			t->spoiled = true;
+		return false;
+	}
+
+	if (!t->down)
+		return false;
+	t->down = false;
+
+	if (t->spoiled || now - t->down_ms > BT541_DT2W_TAP_MS) {
+		t->have_tap = false;
+		return false;
+	}
+
+	if (t->have_tap && t->down_ms - t->tap_ms <= BT541_DT2W_GAP_MS &&
+	    (!t->tap_pos_valid ||
+	     (bt541_dt2w_near(t->down_x, t->tap_x) &&
+	      bt541_dt2w_near(t->down_y, t->tap_y)))) {
+		t->have_tap = false;
+		return true;
+	}
+
+	t->have_tap = true;
+	t->tap_pos_valid = true;
+	t->tap_ms = now;
+	t->tap_x = t->down_x;
+	t->tap_y = t->down_y;
+	return false;
+}
+
+/*
+ * The interrupt woke the system and the touch was over before the bus was
+ * back: a tap of which nothing but its time is known. True when it completes
+ * a double tap.
+ */
+static bool bt541_dt2w_blind_tap(struct bt541_dt2w *t)
+{
+	s64 now = bt541_dt2w_now();
+
+	t->down = false;
+
+	if (t->have_tap &&
+	    now - t->tap_ms <= BT541_DT2W_GAP_MS + BT541_DT2W_TAP_MS) {
+		t->have_tap = false;
+		return true;
+	}
+
+	t->have_tap = true;
+	t->tap_pos_valid = false;
+	t->tap_ms = now;
+	return false;
+}
+
+static void bt541_dt2w_wake(struct bt541_ts_info *info)
+{
+	dev_info(&info->client->dev, "double tap\n");
+	input_report_key(info->input_dev, KEY_WAKEUP, 1);
+	input_sync(info->input_dev);
+	input_report_key(info->input_dev, KEY_WAKEUP, 0);
+	input_sync(info->input_dev);
+}
+
+/* info->touch_info holds a report read with the display off */
+static void bt541_dt2w_report(struct bt541_ts_info *info, bool blind)
+{
+	int fingers = 0;
+	int x = 0, y = 0;
+	int i;
+	u8 sub_status;
+	bool wake;
+
+	for (i = 0; i < info->cap_info.multi_fingers; i++) {
+		sub_status = info->touch_info.coord[i].sub_status;
+		if (!zinitix_bit_test(sub_status, SUB_BIT_EXIST) ||
+		    zinitix_bit_test(sub_status, SUB_BIT_UP))
+			continue;
+		if (!fingers++) {
+			x = info->touch_info.coord[i].x;
+			y = info->touch_info.coord[i].y;
+		}
+	}
+
+	if (blind && !fingers && !info->tap.down)
+		wake = bt541_dt2w_blind_tap(&info->tap);
+	else
+		wake = bt541_dt2w_frame(&info->tap, fingers, x, y);
+
+	if (wake)
+		bt541_dt2w_wake(info);
+}
+
+/*
+ * With the display off nobody may wake the system but a touch: no heartbeat
+ * interrupt from the controller, no timer that expects one.
+ */
+static void bt541_dt2w_quiet(struct bt541_ts_info *info)
+{
+#if ESD_TIMER_INTERVAL
+	esd_timer_stop(info);
+	if (write_reg(info->client, BT541_PERIODICAL_INTERRUPT_INTERVAL,
+			0) != I2C_SUCCESS)
+		dev_err(&info->client->dev,
+			"Failed to stop the periodical interrupt\n");
+#endif
+	/* the line has to be high for the next touch to make an edge */
+	write_cmd(info->client, BT541_CLEAR_INT_STATUS_CMD);
+}
+
 static irqreturn_t bt541_touch_work(int irq, void *data)
 {
 	struct bt541_ts_info *info = (struct bt541_ts_info *)data;
 	struct bt541_ts_platform_data *pdata = info->pdata;
 	struct i2c_client *client = info->client;
 	int i;
+	bool dt2w_blind = false;
 #ifdef SUPPORTED_TOUCH_KEY
 	u8 reported = false;
 #endif
@@ -2430,8 +2600,21 @@ static irqreturn_t bt541_touch_work(int irq, void *data)
 	u8 read_result = 1;
 	u8 palm = 0;
 
+	if (info->dt2w_dark) {
+		pm_wakeup_event(&client->dev, BT541_DT2W_HOLD_MS);
+		/* The i2c bus refuses transfers until it has resumed. */
+		if (info->pm_suspended) {
+			dt2w_blind = true;
+			wait_event_timeout(info->pm_wait, !info->pm_suspended,
+					msecs_to_jiffies(1000));
+		}
+	}
+
 	if (gpio_get_value(info->pdata->gpio_int)) {
 		dev_err(&client->dev, "Invalid interrupt\n");
+		if (dt2w_blind && info->dt2w_dark &&
+		    bt541_dt2w_blind_tap(&info->tap))
+			bt541_dt2w_wake(info);
 
 		return IRQ_HANDLED;
 	}
@@ -2479,6 +2662,15 @@ static irqreturn_t bt541_touch_work(int irq, void *data)
 
 		clear_report_data(info);
 		mini_init_touch(info);
+		if (info->dt2w_dark)
+			bt541_dt2w_quiet(info);
+
+		goto out;
+	}
+
+	/* Display off: count taps, report nothing else. */
+	if (info->dt2w_dark) {
+		bt541_dt2w_report(info, dt2w_blind);
 
 		goto out;
 	}
@@ -2678,7 +2870,8 @@ out:
 
 	if (info->work_state == NORMAL) {
 #if ESD_TIMER_INTERVAL
-		esd_timer_start(CHECK_ESD_TIMER, info);
+		if (!info->dt2w_dark)
+			esd_timer_start(CHECK_ESD_TIMER, info);
 #endif
 		info->work_state = NOTHING;
 	}
@@ -2740,6 +2933,21 @@ static int bt541_ts_resume(struct device *dev)
 #if defined(TSP_VERBOSE_DEBUG)
 	dev_info(&client->dev, "resume++\n");
 #endif
+	if (info->dt2w_dark) {
+		/*
+		 * The controller was left running. Take it through the same
+		 * power cycle as any other resume, which also brings back the
+		 * heartbeat and recovers a controller that hung in the dark.
+		 */
+		disable_irq_wake(info->irq);
+		disable_irq(info->irq);
+		down(&info->work_lock);
+		info->dt2w_dark = false;
+		bt541_power_control(info, POWER_OFF);
+		info->work_state = SUSPEND;
+		up(&info->work_lock);
+	}
+
 	down(&info->work_lock);
 	if (info->work_state != SUSPEND) {
 		dev_err(&client->dev, "%s: Invalid work proceedure (%d)\n",
@@ -2798,6 +3006,21 @@ static int bt541_ts_suspend(struct device *dev)
 
 	clear_report_data(info);
 
+	if (dt2w) {
+		/*
+		 * Stay powered, in the active pin state (the suspend state
+		 * pulls the interrupt line down) and able to wake the system.
+		 */
+		bt541_dt2w_quiet(info);
+		memset(&info->tap, 0, sizeof(info->tap));
+		info->dt2w_dark = true;
+		enable_irq_wake(info->irq);
+		up(&info->work_lock);
+		enable_irq(info->irq);
+
+		return 0;
+	}
+
 	bt541_pinctrl_configure(info, false);
 
 #if ESD_TIMER_INTERVAL
@@ -2817,6 +3040,37 @@ static int bt541_ts_suspend(struct device *dev)
 
 	return 0;
 }
+#endif
+
+#if defined(CONFIG_PM_SLEEP)
+/*
+ * The display state drives the power of the controller, not these. They only
+ * tell the interrupt thread when the i2c bus can be used again after a touch
+ * woke the system.
+ */
+static int bt541_pm_suspend(struct device *dev)
+{
+	struct bt541_ts_info *info = i2c_get_clientdata(to_i2c_client(dev));
+
+	info->pm_suspended = true;
+
+	return 0;
+}
+
+static int bt541_pm_resume(struct device *dev)
+{
+	struct bt541_ts_info *info = i2c_get_clientdata(to_i2c_client(dev));
+
+	info->pm_suspended = false;
+	wake_up(&info->pm_wait);
+
+	return 0;
+}
+
+static const struct dev_pm_ops bt541_pm_ops = {
+	.suspend = bt541_pm_suspend,
+	.resume = bt541_pm_resume,
+};
 #endif
 
 static int bt541_input_open(struct input_dev *dev)
@@ -4751,6 +5005,7 @@ static int bt541_ts_probe(struct i2c_client *client,
 	info->client = client;
 	info->pdata = pdata;
 	info->device_enabled = 1;
+	init_waitqueue_head(&info->pm_wait);
 
 
 /* Get pinctrl if target uses pinctrl */
@@ -4843,6 +5098,7 @@ static int bt541_ts_probe(struct i2c_client *client,
 	set_bit(EV_KEY, info->input_dev->evbit);
 	set_bit(EV_ABS, info->input_dev->evbit);
 	set_bit(BTN_TOUCH, info->input_dev->keybit);
+	set_bit(KEY_WAKEUP, info->input_dev->keybit);
 
 	set_bit(EV_LED, info->input_dev->evbit);
 	set_bit(LED_MISC, info->input_dev->ledbit);
@@ -4978,6 +5234,8 @@ static int bt541_ts_probe(struct i2c_client *client,
 #if defined(CONFIG_TOUCH_DISABLER)
 	touch_disabler_set_ts_dev(info->input_dev);
 #endif
+	/* for pm_wakeup_event() on a touch of the dark screen */
+	device_init_wakeup(&client->dev, true);
 	return 0;
 
 #ifdef SEC_FACTORY_TEST
@@ -5126,6 +5384,9 @@ static struct i2c_driver bt541_ts_driver = {
 		.owner	= THIS_MODULE,
 		.name	= BT541_TS_DEVICE,
 	.of_match_table = zinitix_match_table,
+#if defined(CONFIG_PM_SLEEP)
+		.pm	= &bt541_pm_ops,
+#endif
 	},
 };
 
