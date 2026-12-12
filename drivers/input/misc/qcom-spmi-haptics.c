@@ -186,6 +186,8 @@ struct spmi_haptics {
 	u8 play_mode;
 	int magnitude;
 	u32 vmax;
+	u32 vmax_rated;
+	u32 auto_res_mode;
 	u32 current_limit;
 	u32 play_wave_rate;
 
@@ -532,7 +534,7 @@ static int spmi_haptics_init(struct spmi_haptics *haptics)
 	 * This is greatly simplified.
 	 */
 	val = FIELD_PREP(LRA_RES_CAL_MASK, ilog2(32 / HAP_RES_CAL_PERIOD_MIN)) |
-	      FIELD_PREP(LRA_AUTO_RES_MODE_MASK, HAP_AUTO_RES_ZXD_EOP) |
+	      FIELD_PREP(LRA_AUTO_RES_MODE_MASK, haptics->auto_res_mode) |
 	      FIELD_PREP(LRA_HIGH_Z_MASK, 1);
 
 	mask = LRA_AUTO_RES_MODE_MASK | LRA_HIGH_Z_MASK | LRA_RES_CAL_MASK;
@@ -761,7 +763,8 @@ static int spmi_haptics_play_effect(struct input_dev *dev, void *data,
 
 	atomic_set(&haptics->active, 1);
 
-	haptics->vmax = ((HAP_VMAX_MAX_MV - HAP_VMAX_MIN_MV) * haptics->magnitude) / 100 +
+	/* magnitude is 0-255: scale up to the actuator's rated voltage */
+	haptics->vmax = ((haptics->vmax_rated - HAP_VMAX_MIN_MV) * haptics->magnitude) / 255 +
 					HAP_VMAX_MIN_MV;
 
 	dev_dbg(haptics->dev, "%s: magnitude: %d, vmax: %d", __func__,
@@ -817,11 +820,10 @@ static int spmi_haptics_probe(struct platform_device *pdev)
 		goto register_fail;
 	}
 
-	// We only support LRAs for now
 	haptics->actuator_type = HAP_TYPE_LRA;
 	ret = of_property_read_u32(node, "qcom,actuator-type", &val);
 	if (!ret) {
-		if (val != HAP_TYPE_LRA) {
+		if (val != HAP_TYPE_LRA && val != HAP_TYPE_ERM) {
 			dev_err(&pdev->dev, "qcom,actuator-type (%d) isn't supported\n", val);
 			ret = -EINVAL;
 			goto register_fail;
@@ -876,6 +878,20 @@ static int spmi_haptics_probe(struct platform_device *pdev)
 	}
 
 	haptics->current_limit = HAP_ILIM_400_MA;
+
+	/* the actuator's rated peak voltage: the strongest an effect drives it */
+	haptics->vmax_rated = 2000;
+	if (!of_property_read_u32(node, "qcom,vmax-microvolt", &val))
+		haptics->vmax_rated = val / 1000;
+	haptics->vmax_rated = clamp_t(u32, haptics->vmax_rated,
+				      HAP_VMAX_MIN_MV, HAP_VMAX_MAX_MV);
+	haptics->vmax = haptics->vmax_rated;
+
+	/* ZXD_EOP exists from PMI8998 on; PMI8994 tracks with QWD */
+	haptics->auto_res_mode = (uintptr_t)of_device_get_match_data(&pdev->dev);
+	if (!of_property_read_u32(node, "qcom,lra-auto-res-mode", &val) &&
+	    val <= HAP_AUTO_RES_ZXD_EOP)
+		haptics->auto_res_mode = val;
 
 	for (i = 0; i < HAP_WAVE_SAMP_LEN; i++)
 		haptics->wave_samp[i] = HAP_WF_SAMP_MAX;
@@ -957,7 +973,8 @@ static void spmi_haptics_shutdown(struct platform_device *pdev)
 }
 
 static const struct of_device_id spmi_haptics_match_table[] = {
-	{ .compatible = "qcom,spmi-haptics" },
+	{ .compatible = "qcom,pmi8994-haptics", .data = (void *)HAP_AUTO_RES_QWD },
+	{ .compatible = "qcom,pmi8998-haptics", .data = (void *)HAP_AUTO_RES_ZXD_EOP },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, spmi_haptics_match_table);
