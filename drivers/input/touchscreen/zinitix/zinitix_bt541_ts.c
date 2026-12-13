@@ -45,7 +45,6 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/hrtimer.h>
 #include <linux/ktime.h>
-#include <linux/wait.h>
 #ifdef CONFIG_MACH_PXA_SAMSUNG
 #include <linux/sec-common.h>
 #endif
@@ -451,6 +450,7 @@ static struct workqueue_struct *esd_tmr_workqueue;
 #define BT541_DT2W_GAP_MS	500	/* up to next down */
 #define BT541_DT2W_RADIUS	80	/* touch units, pixels here */
 #define BT541_DT2W_HOLD_MS	1500	/* awake after a touch */
+#define BT541_DT2W_WOKE_MS	1000	/* a touch this soon after resume woke us */
 
 static bool dt2w;
 module_param(dt2w, bool, 0644);
@@ -605,8 +605,8 @@ struct bt541_ts_info {
 	bool checkUMSmode;
 	struct bt541_dt2w tap;
 	bool dt2w_dark;		/* blanked with dt2w on: awake, counting taps */
-	bool pm_suspended;	/* between the system suspend and resume callbacks */
-	wait_queue_head_t pm_wait;
+	bool irq_held;		/* interrupt disabled for a system suspend */
+	s64 pm_resume_ms;	/* when the system last resumed */
 };
 /* Dummy touchkey code */
 #define KEY_DUMMY_HOME1		249
@@ -2602,12 +2602,13 @@ static irqreturn_t bt541_touch_work(int irq, void *data)
 
 	if (info->dt2w_dark) {
 		pm_wakeup_event(&client->dev, BT541_DT2W_HOLD_MS);
-		/* The i2c bus refuses transfers until it has resumed. */
-		if (info->pm_suspended) {
-			dt2w_blind = true;
-			wait_event_timeout(info->pm_wait, !info->pm_suspended,
-					msecs_to_jiffies(1000));
-		}
+		/*
+		 * The interrupt is held over a system suspend and replayed at
+		 * resume, so a touch that woke the system is handled here only
+		 * once the i2c bus is back, and may be over by then.
+		 */
+		dt2w_blind = bt541_dt2w_now() - info->pm_resume_ms <=
+				BT541_DT2W_WOKE_MS;
 	}
 
 	if (gpio_get_value(info->pdata->gpio_int)) {
@@ -3044,15 +3045,23 @@ static int bt541_ts_suspend(struct device *dev)
 
 #if defined(CONFIG_PM_SLEEP)
 /*
- * The display state drives the power of the controller, not these. They only
- * tell the interrupt thread when the i2c bus can be used again after a touch
- * woke the system.
+ * The display state drives the power of the controller, not these. They keep
+ * the interrupt thread off the i2c bus while the system sleeps: the bus
+ * controller suspends after this device and resumes before it, and a transfer
+ * in between times out ("Runtime PM-callback was not invoked", then the bus
+ * stuck low). disable_irq() waits for a thread already running. A wakeup
+ * interrupt still wakes the system while disabled, and is replayed by
+ * enable_irq() at resume.
  */
 static int bt541_pm_suspend(struct device *dev)
 {
 	struct bt541_ts_info *info = i2c_get_clientdata(to_i2c_client(dev));
 
-	info->pm_suspended = true;
+	/* The interrupt is enabled while the display is on or dt2w counts. */
+	if (info->device_enabled || info->dt2w_dark) {
+		disable_irq(info->irq);
+		info->irq_held = true;
+	}
 
 	return 0;
 }
@@ -3061,8 +3070,11 @@ static int bt541_pm_resume(struct device *dev)
 {
 	struct bt541_ts_info *info = i2c_get_clientdata(to_i2c_client(dev));
 
-	info->pm_suspended = false;
-	wake_up(&info->pm_wait);
+	info->pm_resume_ms = bt541_dt2w_now();
+	if (info->irq_held) {
+		info->irq_held = false;
+		enable_irq(info->irq);
+	}
 
 	return 0;
 }
@@ -5005,7 +5017,6 @@ static int bt541_ts_probe(struct i2c_client *client,
 	info->client = client;
 	info->pdata = pdata;
 	info->device_enabled = 1;
-	init_waitqueue_head(&info->pm_wait);
 
 
 /* Get pinctrl if target uses pinctrl */
