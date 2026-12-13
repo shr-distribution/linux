@@ -22,8 +22,11 @@
  * 14d399cd-7a27-4b18-8fb4-7cb7b9f4e500, function 1), in percent of the top
  * speed, as the slowest OPP that is not below them: TZ82 54 %, TZ83 56 %,
  * TZ2 34 %, TZ59 and TZ69 25 %. The other zones have none.
+ * The board thermistors also limit charging: to 64 % (TZ62, TZ52) and 59 %
+ * (TZ63, TZ53) of 2100 mA, which are 1400 mA and 1200 mA in the charger's
+ * steps, and then to nothing (TZ67, TZ57).
  * Not described: the 90 degC critical limit of sensor 9 (TZ89), and the
- * charging and display limits on the board thermistors.
+ * display limits on the board thermistors.
  */
 #include <dt-bindings/thermal/thermal.h>
 
@@ -252,6 +255,24 @@
 			thermal-sensors = <&sys_therm1>;
 
 			trips {
+				sys_therm1_charge0: charge0 {
+					temperature = <44000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
+				sys_therm1_charge1: charge1 {
+					temperature = <47000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
+				sys_therm1_charge2: charge2 {
+					temperature = <50000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
 				sys_therm1_passive: passive {
 					temperature = <51000>;
 					hysteresis = <1000>;
@@ -272,6 +293,22 @@
 							 <&cpu4 THERMAL_NO_LIMIT 11>,
 							 <&gpu THERMAL_NO_LIMIT 4>;
 				};
+
+				map1 {
+					trip = <&sys_therm1_charge0>;
+					cooling-device = <&pmi8994_smbchg THERMAL_NO_LIMIT 13>;
+				};
+
+				map2 {
+					trip = <&sys_therm1_charge1>;
+					cooling-device = <&pmi8994_smbchg THERMAL_NO_LIMIT 14>;
+				};
+
+				map3 {
+					trip = <&sys_therm1_charge2>;
+					cooling-device = <&pmi8994_smbchg THERMAL_NO_LIMIT
+									   THERMAL_NO_LIMIT>;
+				};
 			};
 		};
 
@@ -281,6 +318,24 @@
 			thermal-sensors = <&sys_therm2>;
 
 			trips {
+				sys_therm2_charge0: charge0 {
+					temperature = <56000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
+				sys_therm2_charge1: charge1 {
+					temperature = <59000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
+				sys_therm2_charge2: charge2 {
+					temperature = <62000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+
 				sys_therm2_passive: passive {
 					temperature = <63000>;
 					hysteresis = <1000>;
@@ -300,6 +355,22 @@
 					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
 							 <&cpu4 THERMAL_NO_LIMIT 11>,
 							 <&gpu THERMAL_NO_LIMIT 4>;
+				};
+
+				map1 {
+					trip = <&sys_therm2_charge0>;
+					cooling-device = <&pmi8994_smbchg THERMAL_NO_LIMIT 13>;
+				};
+
+				map2 {
+					trip = <&sys_therm2_charge1>;
+					cooling-device = <&pmi8994_smbchg THERMAL_NO_LIMIT 14>;
+				};
+
+				map3 {
+					trip = <&sys_therm2_charge2>;
+					cooling-device = <&pmi8994_smbchg THERMAL_NO_LIMIT
+									   THERMAL_NO_LIMIT>;
 				};
 			};
 		};

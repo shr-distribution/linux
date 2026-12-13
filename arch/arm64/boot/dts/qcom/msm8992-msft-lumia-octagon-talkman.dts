@@ -23,7 +23,7 @@
 		voltage-max-design-microvolt = <4400000>;
 		voltage-min-design-microvolt = <2800000>;
 		charge-term-current-microamp = <100000>;
-		constant-charge-current-max-microamp = <500000>;
+		constant-charge-current-max-microamp = <2100000>;
 		constant-charge-voltage-max-microvolt = <4350000>;
 	};
 };
@@ -36,6 +36,10 @@
 
 &pmi8994_smbchg {
 	monitored-battery = <&battery>;
+	/* The firmware allows 1050 mA when cool, and 4.196 V above 50 C */
+	qcom,soft-temp-charge-current-microamp = <900000>;
+	qcom,warm-charge-voltage-microvolt = <4196000>;
+	#cooling-cells = <2>;
 };
 
 &pmi8994_haptics {
@@ -59,6 +63,7 @@
 	/* Charging limits from the boot firmware's PmicChargerApp.cfg */
 	qcom,cool-bat-decidegc = <100>;
 	qcom,cold-bat-decidegc = <0>;
+	qcom,hot-bat-decidegc = <600>;
 	qcom,fg-profile-data = [
 		E3 83 FA 7C 3B 81 76 77
 		59 83 F5 66 2B 88 9E 8F
