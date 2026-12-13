@@ -1535,6 +1535,10 @@ static int smbchg_get_status(struct smbchg_chip *chip)
 	if (value & BAT_TCC_REACHED_BIT)
 		return POWER_SUPPLY_STATUS_FULL;
 
+	/* A hot or cold battery or the cooling device can stop charging. */
+	if (smbchg_get_charge_type(chip) == POWER_SUPPLY_CHARGE_TYPE_NONE)
+		return POWER_SUPPLY_STATUS_NOT_CHARGING;
+
 	return POWER_SUPPLY_STATUS_CHARGING;
 }
 
