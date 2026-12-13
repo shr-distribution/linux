@@ -16,8 +16,9 @@ description: |
   the battery ID resistor.
 
   A 128-byte profile is loaded only when the measured ID is within
-  qcom,batt-id-range-pct of qcom,batt-id-kohm. Otherwise the hardware
-  SoC is reported and SRAM is left unchanged.
+  qcom,batt-id-range-pct of qcom,batt-id-kohm, or when
+  qcom,single-profile is set. Otherwise the hardware SoC is reported
+  and SRAM is left unchanged.
 
 allOf:
   - $ref: power-supply.yaml#
@@ -39,6 +40,12 @@ properties:
     description: |
       Allowed deviation of the measured ID from qcom,batt-id-kohm,
       as a percentage of that value.
+
+  qcom,single-profile:
+    type: boolean
+    description: |
+      The board has one battery profile for every pack it accepts. Use
+      it whatever battery ID is measured.
 
   qcom,fg-profile-data:
     $ref: /schemas/types.yaml#/definitions/uint8-array
