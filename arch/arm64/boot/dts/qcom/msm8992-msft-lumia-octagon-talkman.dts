@@ -422,3 +422,23 @@
 		label = "pa_therm1";
 	};
 };
+
+/*
+ * The camera button's pins (gpio5 snapshot, gpio6 focus) come out of reset
+ * with a pull-down, which reads as held because the keys are active low. Give
+ * all three key pins the configuration that the firmware gives Volume Up.
+ */
+&pm8994_gpios {
+	keys_default: keys-default-state {
+		pins = "gpio4", "gpio5", "gpio6";
+		function = "normal";
+		input-enable;
+		bias-pull-up;
+		power-source = <2>;
+	};
+};
+
+&{/gpio-keys} {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keys_default>;
+};
