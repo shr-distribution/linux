@@ -101,6 +101,9 @@ struct qcom_iommu_dev {
 	struct device		*dev;
 	const struct qcom_iommu_cfg *cfg;
 	struct clk_bulk_data clks[CLK_NUM];
+	/* the TBU clock only runs once the GPU driver has powered up GX */
+	bool			 needs_gx;
+	bool			 clks_enabled;
 	void __iomem		*local_base;
 	void __iomem		*global_base;
 	u32			 sec_id;
@@ -144,6 +147,16 @@ static struct qcom_iommu_domain *to_qcom_iommu_domain(struct iommu_domain *dom)
 }
 
 static const struct iommu_ops qcom_iommu_ops;
+
+/*
+ * The GPU driver attaches and maps long before it powers up the GPU. There
+ * is nothing to program or invalidate until then: the first resume after
+ * power-up programs the context banks from their saved state.
+ */
+static bool qcom_iommu_hw_ready(const struct qcom_iommu_dev *qcom_iommu)
+{
+	return !qcom_iommu->needs_gx || msm8994_oxili_pre_gpu_voted();
+}
 
 static struct qcom_iommu_ctx * to_ctx(struct qcom_iommu_domain *d, unsigned asid)
 {
@@ -203,6 +216,9 @@ static void qcom_iommu_tlb_sync(void *cookie)
 	struct iommu_fwspec *fwspec = qcom_domain->fwspec;
 	unsigned i;
 
+	if (!qcom_iommu_hw_ready(qcom_domain->iommu))
+		return;
+
 	for (i = 0; i < fwspec->num_ids; i++) {
 		struct qcom_iommu_ctx *ctx = to_ctx(qcom_domain, fwspec->ids[i]);
 		unsigned int val, ret;
@@ -222,6 +238,9 @@ static void qcom_iommu_tlb_inv_context(void *cookie)
 	struct iommu_fwspec *fwspec = qcom_domain->fwspec;
 	unsigned i;
 
+	if (!qcom_iommu_hw_ready(qcom_domain->iommu))
+		return;
+
 	for (i = 0; i < fwspec->num_ids; i++) {
 		struct qcom_iommu_ctx *ctx = to_ctx(qcom_domain, fwspec->ids[i]);
 		iommu_writel(ctx, ARM_SMMU_CB_S1_TLBIASID, ctx->asid);
@@ -236,6 +255,9 @@ static void qcom_iommu_tlb_inv_range_nosync(unsigned long iova, size_t size,
 	struct qcom_iommu_domain *qcom_domain = cookie;
 	struct iommu_fwspec *fwspec = qcom_domain->fwspec;
 	unsigned i, reg;
+
+	if (!qcom_iommu_hw_ready(qcom_domain->iommu))
+		return;
 
 	reg = leaf ? ARM_SMMU_CB_S1_TLBIVAL : ARM_SMMU_CB_S1_TLBIVA;
 
@@ -553,7 +575,8 @@ static int qcom_iommu_init_domain(struct iommu_domain *domain,
 
 		ctx->sctlr = reg;
 
-		qcom_iommu_program_ctx(qcom_iommu, ctx);
+		if (qcom_iommu_hw_ready(qcom_iommu))
+			qcom_iommu_program_ctx(qcom_iommu, ctx);
 
 		ctx->domain = domain;
 	}
@@ -661,7 +684,8 @@ static int qcom_iommu_identity_attach(struct iommu_domain *identity_domain,
 		struct qcom_iommu_ctx *ctx = to_ctx(qcom_domain, fwspec->ids[i]);
 
 		/* Disable the context bank: */
-		iommu_writel(ctx, ARM_SMMU_CB_SCTLR, 0);
+		if (qcom_iommu_hw_ready(qcom_iommu))
+			iommu_writel(ctx, ARM_SMMU_CB_SCTLR, 0);
 
 		ctx->domain = NULL;
 	}
@@ -1120,6 +1144,7 @@ static int qcom_iommu_device_probe(struct platform_device *pdev)
 	qcom_iommu->max_asid = max_asid;
 	qcom_iommu->dev = dev;
 	qcom_iommu->cfg = of_device_get_match_data(dev);
+	qcom_iommu->needs_gx = qcom_iommu_is_msm8994_gpu(dev);
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (res) {
@@ -1254,9 +1279,12 @@ static int __maybe_unused qcom_iommu_resume(struct device *dev)
 	 * GPU SMMU is a runtime supplier of &gpu. Second resume
 	 * (TIMESTAMP after autosuspend) ran scm(18) with GX off:
 	 * ret=-22 then RBBM read SEA. 3.10 rails before SMMU.
-	 * Do not uncollapse at bind (flag is clear; clk_bulk still
-	 * fails). After first hw_init, GX+CX before these clocks.
+	 * Do not uncollapse at bind, where there is nothing to do yet.
+	 * After first hw_init, GX+CX before these clocks.
 	 */
+	if (!qcom_iommu_hw_ready(qcom_iommu))
+		return 0;
+
 	if (qcom_iommu_is_msm8994_gpu(dev)) {
 		ret = msm8994_oxili_pre_gpu_power_if_live();
 		if (ret)
@@ -1266,15 +1294,14 @@ static int __maybe_unused qcom_iommu_resume(struct device *dev)
 	ret = clk_bulk_prepare_enable(CLK_NUM, qcom_iommu->clks);
 	if (ret < 0)
 		return ret;
+	qcom_iommu->clks_enabled = true;
 
 	/*
 	 * MSM8994 GPU SMMU is TZ-managed (3.10 qcom,iommu-secure-id
 	 * = <18>). Mainline DT omits that, so non_secure would
-	 * reset_ns (NS GR0) and abort. scm+BFB instead. Do not scm
-	 * at bind (create_vm) before GX is voted.
+	 * reset_ns (NS GR0) and abort. scm+BFB instead.
 	 */
-	if (qcom_iommu_is_msm8994_gpu(dev) &&
-	    msm8994_oxili_pre_gpu_voted()) {
+	if (qcom_iommu_is_msm8994_gpu(dev)) {
 		ret = qcom_scm_restore_sec_cfg(18, 0);
 		if (ret)
 			return ret;
@@ -1332,7 +1359,12 @@ static int __maybe_unused qcom_iommu_suspend(struct device *dev)
 {
 	struct qcom_iommu_dev *qcom_iommu = dev_get_drvdata(dev);
 
+	/* Resumed before the GPU had power: the clocks are still off */
+	if (!qcom_iommu->clks_enabled)
+		return 0;
+
 	clk_bulk_disable_unprepare(CLK_NUM, qcom_iommu->clks);
+	qcom_iommu->clks_enabled = false;
 
 	return 0;
 }
