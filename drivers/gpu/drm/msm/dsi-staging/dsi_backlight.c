@@ -60,6 +60,7 @@ static inline unsigned int regulator_mode_from_state(unsigned long state)
 }
 
 static int dsi_panel_pwm_bl_register(struct dsi_backlight_config *bl);
+static void dsi_panel_binned_lp_resend(struct dsi_backlight_config *bl);
 
 static void dsi_panel_bl_free_unregister(struct dsi_backlight_config *bl)
 {
@@ -623,6 +624,9 @@ int dsi_backlight_late_dpms(struct dsi_backlight_config *bl, int power_mode)
 	mutex_lock(&bd->ops_lock);
 	state = get_state_after_dpms(bl, power_mode);
 
+	if (power_mode == SDE_MODE_DPMS_LP1)
+		dsi_panel_binned_lp_resend(bl);
+
 	bd->props.power = state & BL_CORE_FBBLANK ? FB_BLANK_POWERDOWN :
 			FB_BLANK_UNBLANK;
 	bd->props.state = state;
@@ -769,6 +773,29 @@ static int dsi_panel_binned_bl_update(struct dsi_backlight_config *bl,
 		return 0;
 
 	return dsi_backlight_update_dcs(bl, bl_lvl);
+}
+
+/*
+ * A panel's LP1 command set may blank the display and leave turning it back
+ * on to the binned LP mode command: s6e3fa7's starts with display off (28h),
+ * and its low and high LP modes end with display on (29h). That command is
+ * only sent when the bin changes, which it does when LP1 is entered from on,
+ * but not from LP2 or from LP1 itself, and the panel then stays blank.
+ * Forget the bin and the level after each LP1 command set, so that the
+ * backlight update that follows sends the bin's command again.
+ */
+static void dsi_panel_binned_lp_resend(struct dsi_backlight_config *bl)
+{
+	struct dsi_panel *panel = container_of(bl, struct dsi_panel, bl_config);
+	struct binned_lp_data *lp_data = bl->priv;
+
+	if (bl->update_bl != dsi_panel_binned_bl_update || !lp_data)
+		return;
+
+	mutex_lock(&panel->panel_lock);
+	lp_data->last_lp_mode = NULL;
+	bl->bl_actual = -1;
+	mutex_unlock(&panel->panel_lock);
 }
 
 static int _dsi_panel_binned_lp_parse(struct device_node *np,
