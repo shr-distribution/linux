@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/leds/microsoft,talkman-hill-flash.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Microsoft Lumia 950 "Hill" flash LED driver
+
+maintainers:
+  - Mishael Stephenson <Starkka15@gmail.com>
+
+description:
+  Three-channel white LED driver for the camera flash of the Microsoft
+  Lumia 950. The phone's firmware calls the part "Hill"; its manufacturer
+  is not known. It is controlled over I2C and drives the three LEDs
+  together.
+
+allOf:
+  - $ref: common.yaml#
+
+properties:
+  compatible:
+    const: microsoft,talkman-hill-flash
+
+  reg:
+    maxItems: 1
+
+  vio-supply:
+    description: Supply of the I/O pins and the bus pull-ups
+
+required:
+  - compatible
+  - reg
+  - vio-supply
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/leds/common.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        led-controller@30 {
+            compatible = "microsoft,talkman-hill-flash";
+            reg = <0x30>;
+            vio-supply = <&vreg_lvs1a_1p8>;
+            color = <LED_COLOR_ID_WHITE>;
+            function = LED_FUNCTION_FLASH;
+        };
+    };
