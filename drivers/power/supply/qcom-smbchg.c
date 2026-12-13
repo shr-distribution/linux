@@ -1037,23 +1037,6 @@ static bool smbchg_usb_gadget_configured(void)
 	return configured;
 }
 
-/*
- * g_ether stays CONFIGURED after VBUS drops. Pull D+ down on
- * removal so APSD can see DCP. Call with chip->lock dropped.
- */
-static void smbchg_usb_gadget_softconnect(bool connect)
-{
-	struct usb_gadget *gadget = smbchg_usb_gadget_get();
-
-	if (!gadget)
-		return;
-	if (connect)
-		usb_gadget_connect(gadget);
-	else
-		usb_gadget_disconnect(gadget);
-	put_device(&gadget->dev);
-}
-
 static void smbchg_notify(struct smbchg_chip *chip)
 {
 	smbchg_extcon_update(chip);
@@ -1150,7 +1133,7 @@ static void smbchg_src_det_work(struct work_struct *work)
 {
 	struct smbchg_chip *chip = container_of(work, struct smbchg_chip,
 						src_det_work.work);
-	bool present, changed, connect_now = false;
+	bool present, changed;
 	int ret;
 
 	mutex_lock(&chip->lock);
@@ -1177,24 +1160,7 @@ static void smbchg_src_det_work(struct work_struct *work)
 		dev_info(chip->dev, "USB %s\n", present ? "present" : "gone");
 	chip->usb_present = present;
 	ret = smbchg_apply_input_policy(chip);
-	if (present) {
-		enum power_supply_usb_type t = smbchg_usb_get_type(chip);
-
-		/* SDP/CDP need D+ up to enumerate. Do it after APSD. */
-		if (t == POWER_SUPPLY_USB_TYPE_SDP ||
-		    t == POWER_SUPPLY_USB_TYPE_CDP)
-			connect_now = true;
-	}
 	mutex_unlock(&chip->lock);
-
-	/*
-	 * D+ down on the VBUS edge so APSD can see DCP vs SDP.
-	 * SDP/CDP go back up immediately. DCP/unknown: 8 s later
-	 * (USB-C hosts often APSD as DCP with D+ down).
-	 */
-	/* talkman bring-up: leave the gadget connected across charger detection */
-	if (connect_now)
-		smbchg_usb_gadget_softconnect(true);
 
 	if (ret)
 		dev_err(chip->dev, "Failed to apply input policy: %pe\n",
@@ -1207,7 +1173,6 @@ static void smbchg_sdp_float_work(struct work_struct *work)
 {
 	struct smbchg_chip *chip = container_of(work, struct smbchg_chip,
 						sdp_float_work.work);
-	bool connect = false;
 	int ret = 0;
 
 	mutex_lock(&chip->lock);
@@ -1220,18 +1185,9 @@ static void smbchg_sdp_float_work(struct work_struct *work)
 		ret = smbchg_usb_set_ilim(chip, SDP_HOST_ICL_UA);
 		if (ret > 0)
 			ret = 0;
-		goto out;
 	}
-	/*
-	 * USB-C hosts often APSD as DCP while D+ is down. Pull D+
-	 * up; only a real CONFIGURED gadget is a 500 mA host.
-	 */
-	connect = true;
 out:
 	mutex_unlock(&chip->lock);
-
-	if (connect)
-		smbchg_usb_gadget_softconnect(true);
 
 	if (ret)
 		dev_err(chip->dev, "Failed to apply SDP float policy: %pe\n",
@@ -1929,7 +1885,6 @@ static int smbchg_init(struct smbchg_chip *chip)
 	if (ret)
 		return ret;
 	smbchg_notify(chip);
-	/* bring-up: no gadget disconnect at probe either */
 
 	return 0;
 }
