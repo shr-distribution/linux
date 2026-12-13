@@ -10,6 +10,9 @@
 #include "msm8994-msft-lumia-octagon.dtsi"
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/clock/qcom,mmcc-msm8994.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
 	model = "Microsoft Lumia 950";
@@ -441,4 +444,53 @@
 &{/gpio-keys} {
 	pinctrl-names = "default";
 	pinctrl-0 = <&keys_default>;
+};
+
+/*
+ * Camera control interface (CCI) and the flash LED driver on its master 0.
+ * The bus pull-ups are powered by the 1.8 V camera I/O rail (LVS1), which
+ * the flash driver switches on while it is in use.
+ */
+&tlmm {
+	cci0_default: cci0-default-state {
+		pins = "gpio17", "gpio18";
+		function = "cci_i2c0";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&soc {
+	cci: cci@fda0c000 {
+		compatible = "qcom,msm8974-cci";
+		reg = <0xfda0c000 0x1000>;
+		interrupts = <GIC_SPI 50 IRQ_TYPE_EDGE_RISING>;
+		power-domains = <&mmcc CAMSS_TOP_GDSC>;
+		clocks = <&mmcc CAMSS_TOP_AHB_CLK>,
+			 <&mmcc CAMSS_CCI_CCI_AHB_CLK>,
+			 <&mmcc CAMSS_CCI_CCI_CLK>,
+			 <&mmcc CAMSS_AHB_CLK>;
+		clock-names = "camss_top_ahb", "cci_ahb", "cci", "camss_ahb";
+		assigned-clocks = <&mmcc CAMSS_CCI_CCI_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cci0_default>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cci_i2c0: i2c-bus@0 {
+			reg = <0>;
+			clock-frequency = <400000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led-controller@30 {
+				compatible = "microsoft,talkman-hill-flash";
+				reg = <0x30>;
+				vio-supply = <&vreg_lvs1a_1p8>;
+				color = <LED_COLOR_ID_WHITE>;
+				function = LED_FUNCTION_FLASH;
+			};
+		};
+	};
 };
