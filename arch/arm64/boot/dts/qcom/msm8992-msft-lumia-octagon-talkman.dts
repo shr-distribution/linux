@@ -54,6 +54,11 @@
 &pmi8994_fg {
 	monitored-battery = <&battery>;
 	qcom,battery-type = "microsoft_bvt5e_3000mah";
+	/* The boot firmware has one profile, for "BVT5E_SS_and_other" packs */
+	qcom,single-profile;
+	/* Charging limits from the boot firmware's PmicChargerApp.cfg */
+	qcom,cool-bat-decidegc = <100>;
+	qcom,cold-bat-decidegc = <0>;
 	qcom,fg-profile-data = [
 		E3 83 FA 7C 3B 81 76 77
 		59 83 F5 66 2B 88 9E 8F
