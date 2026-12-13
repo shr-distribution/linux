@@ -2658,6 +2658,20 @@ static int mmcc_msm8994_probe(struct platform_device *pdev)
 	oxili_gx = &oxili_gx_gdsc;
 
 	if (of_device_is_compatible(pdev->dev.of_node, "qcom,mmcc-msm8992")) {
+		struct clk *rpm_clk;
+
+		/*
+		 * The RPM clock controller only appears once the RPM's SMD
+		 * channel is open, too late for fw_devlink to order the two.
+		 * Wait for it here: the RPM firmware hangs if the multimedia
+		 * clocks and the GPU SMMU come up while RPM clock scaling is
+		 * being enabled.
+		 */
+		rpm_clk = devm_clk_get(&pdev->dev, "oxili_gfx3d_clk_src");
+		if (IS_ERR(rpm_clk))
+			return dev_err_probe(&pdev->dev, PTR_ERR(rpm_clk),
+					     "failed to get the RPM GPU clock\n");
+
 		/* MSM8992 features less clocks and some have different freq tables */
 		mmcc_msm8994_desc.clks[CAMSS_JPEG_JPEG1_CLK] = NULL;
 		mmcc_msm8994_desc.clks[CAMSS_JPEG_JPEG2_CLK] = NULL;

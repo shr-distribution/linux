@@ -90,7 +90,7 @@
 #define DECIKELVIN			2730
 
 #define FULL_SOC_RAW			0xff
-#define MEMIF_TIMEOUT_MS		1500
+#define MEMIF_TIMEOUT_MS		5000
 #define FIRST_EST_TIMEOUT_MS		2000
 #define BATT_ID_TIMEOUT_MS		250
 #define TELEM_CACHE_MS			1000
@@ -107,6 +107,7 @@ struct pmi8994_fg {
 	struct regmap *regmap;
 	struct power_supply *psy;
 	struct mutex lock;
+	unsigned int mem_hold;
 	u32 soc_base;
 	u32 batt_base;
 	u32 mem_base;
@@ -189,8 +190,39 @@ static int fg_req_access(struct pmi8994_fg *fg)
 
 static int fg_release_access(struct pmi8994_fg *fg)
 {
+	if (fg->mem_hold)
+		return 0;
+
 	return fg_masked_write(fg, fg->mem_base + MEM_INTF_CFG,
 			       RIF_MEM_ACCESS_REQ, 0);
+}
+
+/*
+ * The gauge grants SRAM access once per measurement cycle, about every
+ * 1.5 s. Hold the grant across a batch of accesses to wait only once.
+ */
+static int fg_mem_hold(struct pmi8994_fg *fg)
+{
+	int rc;
+
+	guard(mutex)(&fg->lock);
+
+	rc = fg_req_access(fg);
+	if (rc) {
+		fg_release_access(fg);
+		return rc;
+	}
+	fg->mem_hold++;
+
+	return 0;
+}
+
+static void fg_mem_unhold(struct pmi8994_fg *fg)
+{
+	guard(mutex)(&fg->lock);
+
+	fg->mem_hold--;
+	fg_release_access(fg);
 }
 
 static int fg_set_ram_addr(struct pmi8994_fg *fg, u16 address)
@@ -439,10 +471,13 @@ static int fg_read_batt_id(struct pmi8994_fg *fg)
 	if (rc)
 		return rc;
 
-	rc = fg_mem_read(fg, BATT_ID_ADDR, BATT_ID_OFF, &id, 1);
+	rc = fg_mem_hold(fg);
 	if (rc)
 		return rc;
-	rc = fg_mem_read(fg, BATT_ID_ADDR, BATT_ID_INFO_OFF, &info, 1);
+	rc = fg_mem_read(fg, BATT_ID_ADDR, BATT_ID_OFF, &id, 1);
+	if (!rc)
+		rc = fg_mem_read(fg, BATT_ID_ADDR, BATT_ID_INFO_OFF, &info, 1);
+	fg_mem_unhold(fg);
 	if (rc)
 		return rc;
 
@@ -491,11 +526,13 @@ static int fg_load_profile(struct pmi8994_fg *fg, const u8 *profile, int len)
 	if (len != FG_PROFILE_LEN)
 		return -EINVAL;
 
-	rc = fg_mem_read(fg, PROFILE_INTEGRITY_REG, 0, &integrity, 1);
+	rc = fg_mem_hold(fg);
 	if (rc)
 		return rc;
-
-	rc = fg_mem_read(fg, BATT_PROFILE_OFFSET, 0, present, len);
+	rc = fg_mem_read(fg, PROFILE_INTEGRITY_REG, 0, &integrity, 1);
+	if (!rc)
+		rc = fg_mem_read(fg, BATT_PROFILE_OFFSET, 0, present, len);
+	fg_mem_unhold(fg);
 	if (rc)
 		return rc;
 
@@ -554,7 +591,7 @@ static void fg_uv_to_adc(s64 uv, u8 data[2])
 	data[1] = (raw >> 8) & 0xff;
 }
 
-static int fg_apply_board_settings(struct pmi8994_fg *fg)
+static int fg_write_board_settings(struct pmi8994_fg *fg)
 {
 	u8 jeita[4], data[2];
 	int i, rc;
@@ -612,6 +649,19 @@ static int fg_apply_board_settings(struct pmi8994_fg *fg)
 				   PATCH_NEG_CURRENT_BIT, PATCH_NEG_CURRENT_BIT);
 }
 
+static int fg_apply_board_settings(struct pmi8994_fg *fg)
+{
+	int rc;
+
+	rc = fg_mem_hold(fg);
+	if (rc)
+		return rc;
+	rc = fg_write_board_settings(fg);
+	fg_mem_unhold(fg);
+
+	return rc;
+}
+
 static int fg_refresh_telem(struct pmi8994_fg *fg)
 {
 	int rc, uv, ua, temp;
@@ -640,13 +690,15 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
 		mutex_unlock(&fg->lock);
 	}
 
+	rc = fg_mem_hold(fg);
+	if (rc)
+		return rc;
 	rc = fg_batt_temp_decidegc(fg, &temp);
-	if (rc)
-		return rc;
-	rc = fg_voltage_uv(fg, &uv);
-	if (rc)
-		return rc;
-	rc = fg_current_ua(fg, &ua);
+	if (!rc)
+		rc = fg_voltage_uv(fg, &uv);
+	if (!rc)
+		rc = fg_current_ua(fg, &ua);
+	fg_mem_unhold(fg);
 	if (rc)
 		return rc;
 
@@ -805,6 +857,7 @@ static int fg_setup_profile(struct pmi8994_fg *fg)
 {
 	struct device *dev = fg->dev;
 	u32 expect_kohm = 0, range_pct = 0;
+	bool single;
 	u8 *profile;
 	int len, rc;
 
@@ -814,25 +867,24 @@ static int fg_setup_profile(struct pmi8994_fg *fg)
 
 	device_property_read_u32(dev, "qcom,batt-id-kohm", &expect_kohm);
 	device_property_read_u32(dev, "qcom,batt-id-range-pct", &range_pct);
+	single = device_property_read_bool(dev, "qcom,single-profile");
 
 	if (expect_kohm && range_pct)
 		rc = fg_read_batt_id(fg);
 	else
 		rc = -ENODATA;
 	if (rc) {
-		dev_warn(dev, "battery ID unreadable (%d), leaving SRAM profile\n",
-			 rc);
-		fg->unknown_battery = true;
-		return fg_apply_board_settings(fg);
+		dev_warn(dev, "battery ID unreadable (%d)\n", rc);
+	} else {
+		dev_info(dev, "battery ID %d kΩ (expect %u ±%u%%)\n",
+			 fg->id_kohm, expect_kohm, range_pct);
+		if (!fg_id_in_range(fg, expect_kohm, range_pct))
+			rc = -ENODATA;
 	}
 
-	dev_info(dev, "battery ID %d kΩ (expect %u ±%u%%)\n",
-		 fg->id_kohm, expect_kohm, range_pct);
-
-	if (!expect_kohm || !range_pct ||
-	    !fg_id_in_range(fg, expect_kohm, range_pct)) {
+	if (rc && !single) {
 		fg->unknown_battery = true;
-		dev_info(dev, "ID out of range; not loading profile\n");
+		dev_info(dev, "unknown battery; not loading profile\n");
 		return fg_apply_board_settings(fg);
 	}
 

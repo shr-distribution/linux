@@ -10,6 +10,9 @@
 #include "msm8994-msft-lumia-octagon.dtsi"
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/clock/qcom,mmcc-msm8994.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
 	model = "Microsoft Lumia 950";
@@ -23,7 +26,7 @@
 		voltage-max-design-microvolt = <4400000>;
 		voltage-min-design-microvolt = <2800000>;
 		charge-term-current-microamp = <100000>;
-		constant-charge-current-max-microamp = <500000>;
+		constant-charge-current-max-microamp = <2100000>;
 		constant-charge-voltage-max-microvolt = <4350000>;
 	};
 };
@@ -36,6 +39,10 @@
 
 &pmi8994_smbchg {
 	monitored-battery = <&battery>;
+	/* The firmware allows 1050 mA when cool, and 4.196 V above 50 C */
+	qcom,soft-temp-charge-current-microamp = <900000>;
+	qcom,warm-charge-voltage-microvolt = <4196000>;
+	#cooling-cells = <2>;
 };
 
 &pmi8994_haptics {
@@ -54,6 +61,12 @@
 &pmi8994_fg {
 	monitored-battery = <&battery>;
 	qcom,battery-type = "microsoft_bvt5e_3000mah";
+	/* The boot firmware has one profile, for "BVT5E_SS_and_other" packs */
+	qcom,single-profile;
+	/* Charging limits from the boot firmware's PmicChargerApp.cfg */
+	qcom,cool-bat-decidegc = <100>;
+	qcom,cold-bat-decidegc = <0>;
+	qcom,hot-bat-decidegc = <600>;
 	qcom,fg-profile-data = [
 		E3 83 FA 7C 3B 81 76 77
 		59 83 F5 66 2B 88 9E 8F
@@ -325,6 +338,158 @@
 
 			codec {
 				sound-dai = <&wcd9330 1>;
+			};
+		};
+	};
+};
+
+/*
+ * The firmware is PSCI 1.0 with the original power_state format. Core power
+ * collapse (C3 in the DSDT's MicroPEP tables) works; cluster states are
+ * rejected, so only the core state is described.
+ */
+&{/cpus} {
+	idle-states {
+		entry-method = "psci";
+
+		cpu_pc: cpu-sleep-0 {
+			compatible = "arm,idle-state";
+			idle-state-name = "power-collapse";
+			arm,psci-suspend-param = <0x00010003>;
+			entry-latency-us = <250>;
+			exit-latency-us = <250>;
+			min-residency-us = <2700>;
+			local-timer-stop;
+		};
+	};
+};
+
+&cpu0 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu1 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu2 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu3 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu4 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+&cpu5 {
+	cpu-idle-states = <&cpu_pc>;
+};
+
+/*
+ * Board thermistors, named as in the DSDT's ADC channel table (ADC1.CHAN).
+ * SYS_THERM3 (channel 0x78) is listed there too but is not fitted.
+ */
+&pm8994_vadc {
+	channel@73 {
+		reg = <VADC_LR_MUX4_PU1_AMUX_THM1>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <700>;
+		qcom,pre-scaling = <1 1>;
+		label = "sys_therm1";
+	};
+
+	channel@74 {
+		reg = <VADC_LR_MUX5_PU1_AMUX_THM2>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <700>;
+		qcom,pre-scaling = <1 1>;
+		label = "sys_therm2";
+	};
+
+	channel@75 {
+		reg = <VADC_LR_MUX6_PU1_AMUX_THM3>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <700>;
+		qcom,pre-scaling = <1 1>;
+		label = "pa_therm";
+	};
+
+	channel@77 {
+		reg = <VADC_LR_MUX8_PU1_AMUX_THM4>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <700>;
+		qcom,pre-scaling = <1 1>;
+		label = "pa_therm1";
+	};
+};
+
+/*
+ * The camera button's pins (gpio5 snapshot, gpio6 focus) come out of reset
+ * with a pull-down, which reads as held because the keys are active low. Give
+ * all three key pins the configuration that the firmware gives Volume Up.
+ */
+&pm8994_gpios {
+	keys_default: keys-default-state {
+		pins = "gpio4", "gpio5", "gpio6";
+		function = "normal";
+		input-enable;
+		bias-pull-up;
+		power-source = <2>;
+	};
+};
+
+&{/gpio-keys} {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keys_default>;
+};
+
+/*
+ * Camera control interface (CCI) and the flash LED driver on its master 0.
+ * The bus pull-ups are powered by the 1.8 V camera I/O rail (LVS1), which
+ * the flash driver switches on while it is in use.
+ */
+&tlmm {
+	cci0_default: cci0-default-state {
+		pins = "gpio17", "gpio18";
+		function = "cci_i2c0";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&soc {
+	cci: cci@fda0c000 {
+		compatible = "qcom,msm8974-cci";
+		reg = <0xfda0c000 0x1000>;
+		interrupts = <GIC_SPI 50 IRQ_TYPE_EDGE_RISING>;
+		power-domains = <&mmcc CAMSS_TOP_GDSC>;
+		clocks = <&mmcc CAMSS_TOP_AHB_CLK>,
+			 <&mmcc CAMSS_CCI_CCI_AHB_CLK>,
+			 <&mmcc CAMSS_CCI_CCI_CLK>,
+			 <&mmcc CAMSS_AHB_CLK>;
+		clock-names = "camss_top_ahb", "cci_ahb", "cci", "camss_ahb";
+		assigned-clocks = <&mmcc CAMSS_CCI_CCI_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cci0_default>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cci_i2c0: i2c-bus@0 {
+			reg = <0>;
+			clock-frequency = <400000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led-controller@30 {
+				compatible = "microsoft,talkman-hill-flash";
+				reg = <0x30>;
+				vio-supply = <&vreg_lvs1a_1p8>;
+				color = <LED_COLOR_ID_WHITE>;
+				function = LED_FUNCTION_FLASH;
 			};
 		};
 	};

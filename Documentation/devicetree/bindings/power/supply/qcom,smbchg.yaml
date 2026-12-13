@@ -33,6 +33,33 @@ properties:
       voltage-max-design-microvolt.
       See Documentation/devicetree/bindings/power/supply/battery.yaml
 
+  qcom,dc-input-current-microamp:
+    description: |
+      Input current limit of the DC path, for boards that have a supply
+      on it, such as a wireless charging receiver.
+    minimum: 300000
+    maximum: 2000000
+
+  qcom,soft-temp-charge-current-microamp:
+    description: |
+      Maximum charge current while the fuel gauge reports a warm or a
+      cool battery.
+    enum: [250000, 700000, 900000, 1200000]
+
+  qcom,warm-charge-voltage-microvolt:
+    description: |
+      Float voltage while the fuel gauge reports a warm battery. Charging
+      also stops when the battery is hot or cold.
+    minimum: 3600000
+    maximum: 4500000
+
+  '#cooling-cells':
+    const: 2
+    description: |
+      Cooling states lower the charge current in the charger's steps, from
+      constant-charge-current-max-microamp down. The highest state stops
+      charging.
+
   interrupts:
     items:
       - description: Charger error

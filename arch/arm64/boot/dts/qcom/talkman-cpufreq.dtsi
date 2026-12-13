@@ -72,54 +72,6 @@ BULLHEAD_CPU(cpu3, 0, vreg_apc0);
 BULLHEAD_CPU(cpu4, 1, vreg_apc1);
 BULLHEAD_CPU(cpu5, 1, vreg_apc1);
 
-/*
- * Stock throttling, from the 3.10 qcom,msm-thermal node:
- * - qcom,limit-temp = <60>, hysteresis 10, sensor 7, freq-control-mask 0x3f:
- *   all CPUs step down from 60 degC.
- * - qcom,freq-mitigation-temp = <100>, hysteresis 20, mask 0x30: the A57s
- *   are capped at 768 MHz from 100 degC (cooling state 9 of the A57 table:
- *   1824, 1689.6, 1632, 1536, 1440, 1344, 1248, 960, 864, 768).
- * Not done: core control (cpu1-5 offline from 80 degC) and hotplug at
- * 105 degC; mainline has no thermal hotplug.
- */
-&{/thermal-zones/cpu0-1-thermal} {
-	trips {
-		cpu_limit: limit {
-			temperature = <60000>;
-			hysteresis = <10000>;
-			type = "passive";
-		};
-	};
-
-	cooling-maps {
-		map0 {
-			trip = <&cpu_limit>;
-			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
-					 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
-		};
-	};
-};
-
-#define BULLHEAD_A57_MITIGATION(_zone, _label)				\
-	&{/thermal-zones/_zone} {					\
-		trips {							\
-			_label: mitigation {				\
-				temperature = <100000>;			\
-				hysteresis = <20000>;			\
-				type = "passive";			\
-			};						\
-		};							\
-		cooling-maps {						\
-			map0 {						\
-				trip = <&_label>;			\
-				cooling-device = <&cpu4 9 9>;		\
-			};						\
-		};							\
-	}
-
-BULLHEAD_A57_MITIGATION(cpu4-thermal, cpu4_mitigation);
-BULLHEAD_A57_MITIGATION(cpu5-thermal, cpu5_mitigation);
-
 /* relative speed per clock, as in the other A53/A57 device trees (arm/juno-r1) */
 &cpu0 { capacity-dmips-mhz = <578>; };
 &cpu1 { capacity-dmips-mhz = <578>; };
