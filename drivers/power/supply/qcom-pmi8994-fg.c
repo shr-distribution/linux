@@ -857,6 +857,7 @@ static int fg_setup_profile(struct pmi8994_fg *fg)
 {
 	struct device *dev = fg->dev;
 	u32 expect_kohm = 0, range_pct = 0;
+	bool single;
 	u8 *profile;
 	int len, rc;
 
@@ -866,25 +867,24 @@ static int fg_setup_profile(struct pmi8994_fg *fg)
 
 	device_property_read_u32(dev, "qcom,batt-id-kohm", &expect_kohm);
 	device_property_read_u32(dev, "qcom,batt-id-range-pct", &range_pct);
+	single = device_property_read_bool(dev, "qcom,single-profile");
 
 	if (expect_kohm && range_pct)
 		rc = fg_read_batt_id(fg);
 	else
 		rc = -ENODATA;
 	if (rc) {
-		dev_warn(dev, "battery ID unreadable (%d), leaving SRAM profile\n",
-			 rc);
-		fg->unknown_battery = true;
-		return fg_apply_board_settings(fg);
+		dev_warn(dev, "battery ID unreadable (%d)\n", rc);
+	} else {
+		dev_info(dev, "battery ID %d kΩ (expect %u ±%u%%)\n",
+			 fg->id_kohm, expect_kohm, range_pct);
+		if (!fg_id_in_range(fg, expect_kohm, range_pct))
+			rc = -ENODATA;
 	}
 
-	dev_info(dev, "battery ID %d kΩ (expect %u ±%u%%)\n",
-		 fg->id_kohm, expect_kohm, range_pct);
-
-	if (!expect_kohm || !range_pct ||
-	    !fg_id_in_range(fg, expect_kohm, range_pct)) {
+	if (rc && !single) {
 		fg->unknown_battery = true;
-		dev_info(dev, "ID out of range; not loading profile\n");
+		dev_info(dev, "unknown battery; not loading profile\n");
 		return fg_apply_board_settings(fg);
 	}
 
