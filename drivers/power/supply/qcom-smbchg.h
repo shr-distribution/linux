@@ -93,6 +93,19 @@
 /* CHGR_TCC_CFG bits */
 #define CHG_ITERM_MASK			GENMASK(2, 0)
 
+/* CHGR_FCC_CMP_CFG bits */
+#define FCC_COMP_MASK			GENMASK(1, 0)
+
+/* CHGR_FV_CMP bits */
+#define FV_COMP_MASK			GENMASK(5, 0)
+
+/* CHGR_CCMP_CFG bits */
+#define COLD_SL_CHG_I_COMP_BIT		BIT(0)
+#define HOT_SL_CHG_I_COMP_BIT		BIT(1)
+#define COLD_SL_FV_COMP_BIT		BIT(2)
+#define HOT_SL_FV_COMP_BIT		BIT(3)
+#define JEITA_TEMP_HARD_LIMIT_DIS_BIT	BIT(5)
+
 /* CHGR_CHGR_CFG1 bits */
 #define RECHG_THRESHOLD_SRC_BIT		BIT(1)
 #define TERM_I_SRC_BIT			BIT(2)
@@ -274,6 +287,14 @@ struct smbchg_chip {
 	bool sdp_cfg_stale;
 	unsigned int typec_icl_ua;
 
+	/* Protects the charge current and enable state below */
+	struct mutex cc_lock;
+	bool chg_enable;
+	int cc_ua;
+	int cc_soft_temp_ua;
+	unsigned int cc_state;
+	unsigned int cc_max_state;
+
 	const struct smbchg_data *data;
 };
 
@@ -287,6 +308,8 @@ struct smbchg_data {
 	unsigned int iterm_table_len;
 	const int *ilim_table;
 	unsigned int ilim_table_len;
+	const int *fcc_comp_table;
+	unsigned int fcc_comp_table_len;
 
 	bool reset_otg_on_oc;
 };
@@ -462,11 +485,20 @@ static const int smbchg_ilim_table_pmi8996[] = {
 	3000000
 };
 
+static const int smbchg_fcc_comp_table_pmi8994[] = {
+	250000,
+	700000,
+	900000,
+	1200000
+};
+
 static const struct smbchg_data smbchg_pmi8994_data = {
 	.iterm_table = smbchg_iterm_table_pmi8994,
 	.iterm_table_len = ARRAY_SIZE(smbchg_iterm_table_pmi8994),
 	.ilim_table = smbchg_ilim_table_pmi8994,
 	.ilim_table_len = ARRAY_SIZE(smbchg_ilim_table_pmi8994),
+	.fcc_comp_table = smbchg_fcc_comp_table_pmi8994,
+	.fcc_comp_table_len = ARRAY_SIZE(smbchg_fcc_comp_table_pmi8994),
 
 	.reset_otg_on_oc = true
 };

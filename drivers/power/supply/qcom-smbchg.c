@@ -27,6 +27,7 @@
 #include <linux/spinlock.h>
 #include <linux/reboot.h>
 #include <linux/regulator/driver.h>
+#include <linux/thermal.h>
 #include <linux/unaligned.h>
 #include <linux/util_macros.h>
 
@@ -506,16 +507,16 @@ static int smbchg_usb_aicl_enable(struct smbchg_chip *chip, int ceiling_ua)
 		USB_CHGPTH_AICL_EN, USB_CHGPTH_AICL_EN);
 }
 
-/**
- * @brief smbchg_charging_enable() - Enable battery charging
- *
- * @param chip   Pointer to smbchg_chip
- * @param enable true to enable, false to disable
- * @return 0 on success, -errno on failure
- */
-static int smbchg_charging_enable(struct smbchg_chip *chip, bool enable)
+/* The highest cooling state stops charging, whatever else asks for it. */
+static int smbchg_charging_update_enable(struct smbchg_chip *chip)
 {
+	bool enable = chip->chg_enable;
 	int ret;
+
+	lockdep_assert_held(&chip->cc_lock);
+
+	if (chip->cc_state && chip->cc_state == chip->cc_max_state)
+		enable = false;
 
 	ret = regmap_update_bits(chip->regmap,
 				 chip->base + SMBCHG_BAT_IF_CMD_CHG, CHG_EN_BIT,
@@ -525,6 +526,22 @@ static int smbchg_charging_enable(struct smbchg_chip *chip, bool enable)
 			ERR_PTR(ret));
 
 	return ret;
+}
+
+/**
+ * @brief smbchg_charging_enable() - Enable battery charging
+ *
+ * @param chip   Pointer to smbchg_chip
+ * @param enable true to enable, false to disable
+ * @return 0 on success, -errno on failure
+ */
+static int smbchg_charging_enable(struct smbchg_chip *chip, bool enable)
+{
+	guard(mutex)(&chip->cc_lock);
+
+	chip->chg_enable = enable;
+
+	return smbchg_charging_update_enable(chip);
 }
 
 /**
@@ -649,31 +666,44 @@ static int smbchg_charging_get_ilim(struct smbchg_chip *chip)
 	return chip->data->ilim_table[value & FCC_MASK];
 }
 
-/**
- * @brief smbchg_charging_set_ilim() - Set constant charge current limit
- *
- * @param chip       Pointer to smbchg_chip
- * @return Constant charge current limit in microamperes on success, -errno
- * on failure
- */
-static int smbchg_charging_set_ilim(struct smbchg_chip *chip, int current_ua)
+/* Apply the requested charge current, lowered by the cooling state. */
+static int smbchg_charging_update_ilim(struct smbchg_chip *chip)
 {
-	size_t ilim_index;
+	unsigned int ilim_index;
+	u8 comp = 0;
 	int ilim;
 	int ret;
 
-	if (current_ua < chip->data->ilim_table[0])
-		/* Target current limit too small */
-		return -EINVAL;
+	lockdep_assert_held(&chip->cc_lock);
 
 	/*
 	 * Get index of closest current limit supported by the charger.
 	 * Always round down to avoid exceeding the target limit.
 	 */
-	ilim_index =
-		smbchg_closest_below(current_ua, chip->data->ilim_table,
-				     (unsigned int)chip->data->ilim_table_len);
+	ilim_index = smbchg_closest_below(chip->cc_ua, chip->data->ilim_table,
+					  chip->data->ilim_table_len);
+	/*
+	 * Each cooling state is one step down from the battery's maximum.
+	 * The highest one stops charging.
+	 */
+	if (chip->cc_state == chip->cc_max_state && chip->cc_state)
+		ilim_index = 0;
+	else if (chip->cc_state)
+		ilim_index = min(ilim_index,
+				 chip->cc_max_state - 1 - chip->cc_state);
 	ilim = chip->data->ilim_table[ilim_index];
+
+	/* A warm or cool battery must not get more than the limit. */
+	if (chip->cc_soft_temp_ua) {
+		if (chip->cc_soft_temp_ua < ilim)
+			comp = COLD_SL_CHG_I_COMP_BIT | HOT_SL_CHG_I_COMP_BIT;
+		ret = smbchg_sec_masked_write(chip,
+					      chip->base + SMBCHG_CHGR_CCMP_CFG,
+					      COLD_SL_CHG_I_COMP_BIT |
+					      HOT_SL_CHG_I_COMP_BIT, comp);
+		if (ret)
+			return ret;
+	}
 
 	/* Set the current limit index */
 	ret = smbchg_sec_masked_write(chip,
@@ -688,9 +718,30 @@ static int smbchg_charging_set_ilim(struct smbchg_chip *chip, int current_ua)
 
 	dev_dbg(chip->dev,
 		"Constant charge current limit set to %duA (%duA requested)\n",
-		ilim, current_ua);
+		ilim, chip->cc_ua);
 
 	return ilim;
+}
+
+/**
+ * @brief smbchg_charging_set_ilim() - Set constant charge current limit
+ *
+ * @param chip       Pointer to smbchg_chip
+ * @param current_ua Target current limit in microamperes
+ * @return Constant charge current limit in microamperes on success, -errno
+ * on failure
+ */
+static int smbchg_charging_set_ilim(struct smbchg_chip *chip, int current_ua)
+{
+	if (current_ua < chip->data->ilim_table[0])
+		/* Target current limit too small */
+		return -EINVAL;
+
+	guard(mutex)(&chip->cc_lock);
+
+	chip->cc_ua = current_ua;
+
+	return smbchg_charging_update_ilim(chip);
 }
 
 /**
@@ -1752,6 +1803,132 @@ static int smbchg_dc_init(struct smbchg_chip *chip)
 	return 0;
 }
 
+/*
+ * The fuel gauge tells the charger when the battery is warm or cool. The
+ * charger then lowers the current and, on a warm battery, the float voltage.
+ */
+static int smbchg_soft_temp_init(struct smbchg_chip *chip, int vfloat_uv)
+{
+	const struct smbchg_data *data = chip->data;
+	u32 warm_uv, soft_ua;
+	int i, comp, ret;
+
+	if (!device_property_read_u32(chip->dev,
+				      "qcom,soft-temp-charge-current-microamp",
+				      &soft_ua)) {
+		for (i = 0; i < data->fcc_comp_table_len; i++)
+			if (data->fcc_comp_table[i] == soft_ua)
+				break;
+		if (i == data->fcc_comp_table_len)
+			return dev_err_probe(chip->dev, -EINVAL,
+					     "Unsupported soft limit current %u uA\n",
+					     soft_ua);
+
+		ret = smbchg_sec_masked_write(chip, chip->base +
+					      SMBCHG_CHGR_FCC_CMP_CFG,
+					      FCC_COMP_MASK, i);
+		if (ret)
+			return ret;
+		chip->cc_soft_temp_ua = soft_ua;
+	}
+
+	if (device_property_read_u32(chip->dev,
+				     "qcom,warm-charge-voltage-microvolt",
+				     &warm_uv))
+		return 0;
+
+	if (warm_uv < smbchg_fv_table[0] || warm_uv > vfloat_uv)
+		return dev_err_probe(chip->dev, -EINVAL,
+				     "Unsupported warm charge voltage %u uV\n",
+				     warm_uv);
+
+	/* The compensation is subtracted from the float voltage index. */
+	comp = smbchg_closest_below(vfloat_uv, smbchg_fv_table,
+				    ARRAY_SIZE(smbchg_fv_table)) -
+	       smbchg_closest_below(warm_uv, smbchg_fv_table,
+				    ARRAY_SIZE(smbchg_fv_table));
+	ret = smbchg_sec_masked_write(chip, chip->base + SMBCHG_CHGR_FV_CMP,
+				      FV_COMP_MASK, comp);
+	if (ret)
+		return ret;
+
+	return smbchg_sec_masked_write(chip, chip->base + SMBCHG_CHGR_CCMP_CFG,
+				       COLD_SL_FV_COMP_BIT | HOT_SL_FV_COMP_BIT |
+				       JEITA_TEMP_HARD_LIMIT_DIS_BIT,
+				       HOT_SL_FV_COMP_BIT);
+}
+
+static int smbchg_cooling_get_max_state(struct thermal_cooling_device *cdev,
+					unsigned long *state)
+{
+	struct smbchg_chip *chip = cdev->devdata;
+
+	*state = chip->cc_max_state;
+
+	return 0;
+}
+
+static int smbchg_cooling_get_cur_state(struct thermal_cooling_device *cdev,
+					unsigned long *state)
+{
+	struct smbchg_chip *chip = cdev->devdata;
+
+	guard(mutex)(&chip->cc_lock);
+	*state = chip->cc_state;
+
+	return 0;
+}
+
+static int smbchg_cooling_set_cur_state(struct thermal_cooling_device *cdev,
+					unsigned long state)
+{
+	struct smbchg_chip *chip = cdev->devdata;
+	int ret;
+
+	if (state > chip->cc_max_state)
+		return -EINVAL;
+
+	guard(mutex)(&chip->cc_lock);
+
+	chip->cc_state = state;
+
+	/* First, so that nothing can keep the highest state from stopping. */
+	ret = smbchg_charging_update_enable(chip);
+	if (ret)
+		return ret;
+
+	ret = smbchg_charging_update_ilim(chip);
+
+	return ret < 0 ? ret : 0;
+}
+
+static const struct thermal_cooling_device_ops smbchg_cooling_ops = {
+	.get_max_state = smbchg_cooling_get_max_state,
+	.get_cur_state = smbchg_cooling_get_cur_state,
+	.set_cur_state = smbchg_cooling_set_cur_state,
+};
+
+/* Let thermal zones lower the charge current, and stop charging at the end. */
+static int smbchg_cooling_init(struct smbchg_chip *chip)
+{
+	struct thermal_cooling_device *cdev;
+
+	if (!IS_ENABLED(CONFIG_THERMAL_OF) ||
+	    !device_property_present(chip->dev, "#cooling-cells"))
+		return 0;
+
+	chip->cc_max_state = 1 +
+		smbchg_closest_below(chip->batt_info->constant_charge_current_max_ua,
+				     chip->data->ilim_table,
+				     chip->data->ilim_table_len);
+
+	cdev = devm_thermal_of_cooling_device_register(chip->dev, 0,
+						       "smbchg", chip,
+						       &smbchg_cooling_ops);
+
+	return PTR_ERR_OR_ZERO(cdev);
+}
+
 /**
  * @brief smbchg_init() - Main initialization routine
  *
@@ -1807,6 +1984,16 @@ static int smbchg_init(struct smbchg_chip *chip)
 		}
 	}
 
+	/* Float voltage: CC/CV setpoint if present, else design max */
+	vfloat = chip->batt_info->constant_charge_voltage_max_uv;
+	if (vfloat == -EINVAL)
+		vfloat = chip->batt_info->voltage_max_design_uv;
+
+	/* Limits for a warm or cool battery, before charging starts */
+	ret = smbchg_soft_temp_init(chip, vfloat);
+	if (ret)
+		return ret;
+
 	/* Set constant charge current limit */
 	ret = smbchg_charging_set_ilim(
 		chip, chip->batt_info->constant_charge_current_max_ua);
@@ -1817,11 +2004,7 @@ static int smbchg_init(struct smbchg_chip *chip)
 		return ret;
 	}
 
-	/* Set float voltage: CC/CV setpoint if present, else design max */
-	vfloat = chip->batt_info->constant_charge_voltage_max_uv;
-	if (vfloat == -EINVAL)
-		vfloat = chip->batt_info->voltage_max_design_uv;
-
+	/* Set float voltage */
 	ret = smbchg_charging_set_vfloat(chip, vfloat);
 	if (ret < 0) {
 		dev_err(chip->dev, "Failed to set float voltage: %pe\n",
@@ -1917,6 +2100,7 @@ static int smbchg_probe(struct platform_device *pdev)
 
 	spin_lock_init(&chip->sec_access_lock);
 	mutex_init(&chip->lock);
+	mutex_init(&chip->cc_lock);
 	INIT_WORK(&chip->otg_reset_work, smbchg_otg_reset_worker);
 	INIT_DELAYED_WORK(&chip->src_det_work, smbchg_src_det_work);
 	INIT_DELAYED_WORK(&chip->sdp_float_work, smbchg_sdp_float_work);
@@ -2001,6 +2185,13 @@ static int smbchg_probe(struct platform_device *pdev)
 	ret = smbchg_init(chip);
 	if (ret)
 		goto put_batt_info;
+
+	ret = smbchg_cooling_init(chip);
+	if (ret) {
+		dev_err(chip->dev, "Failed to register cooling device: %pe\n",
+			ERR_PTR(ret));
+		goto put_batt_info;
+	}
 
 	ret = smbchg_dc_init(chip);
 	if (ret) {
