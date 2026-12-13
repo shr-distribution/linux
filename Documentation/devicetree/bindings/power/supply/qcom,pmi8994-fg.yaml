@@ -55,6 +55,7 @@ properties:
 
   qcom,battery-type:
     $ref: /schemas/types.yaml#/definitions/string
+    description: Name of the battery profile
 
   qcom,thermal-coefficients:
     $ref: /schemas/types.yaml#/definitions/uint8-array
@@ -64,21 +65,29 @@ properties:
 
   qcom,cool-bat-decidegc:
     $ref: /schemas/types.yaml#/definitions/int32
+    description: Battery temperature below which it is cool, in 0.1 degrees C
   qcom,warm-bat-decidegc:
     $ref: /schemas/types.yaml#/definitions/int32
+    description: Battery temperature above which it is warm, in 0.1 degrees C
   qcom,cold-bat-decidegc:
     $ref: /schemas/types.yaml#/definitions/int32
+    description: Battery temperature below which charging stops, in 0.1 degrees C
   qcom,hot-bat-decidegc:
     $ref: /schemas/types.yaml#/definitions/int32
+    description: Battery temperature above which charging stops, in 0.1 degrees C
 
   qcom,fg-cutoff-voltage-mv:
     $ref: /schemas/types.yaml#/definitions/uint32
+    description: Battery voltage that counts as empty, in mV
   qcom,fg-iterm-ma:
     $ref: /schemas/types.yaml#/definitions/uint32
+    description: Battery current at which the gauge reports a full battery, in mA
   qcom,fg-chg-iterm-ma:
     $ref: /schemas/types.yaml#/definitions/uint32
+    description: Battery current at which the charger stops charging, in mA
   qcom,resume-soc:
     $ref: /schemas/types.yaml#/definitions/uint32
+    description: State of charge at which charging resumes, in percent
 
   monitored-battery: true
 

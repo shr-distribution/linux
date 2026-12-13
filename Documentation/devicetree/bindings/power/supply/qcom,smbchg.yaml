@@ -33,6 +33,13 @@ properties:
       voltage-max-design-microvolt.
       See Documentation/devicetree/bindings/power/supply/battery.yaml
 
+  qcom,dc-input-current-microamp:
+    description: |
+      Input current limit of the DC path, for boards that have a supply
+      on it, such as a wireless charging receiver.
+    minimum: 300000
+    maximum: 2000000
+
   qcom,soft-temp-charge-current-microamp:
     description: |
       Maximum charge current while the fuel gauge reports a warm or a
