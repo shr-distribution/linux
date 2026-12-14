@@ -5309,7 +5309,14 @@ static int synaptics_rmi4_suspend(struct device *dev)
 					sizeof(device_ctrl));
 		}
 		synaptics_rmi4_wakeup_gesture(rmi4_data, true);
-		enable_irq_wake(rmi4_data->irq);
+		/*
+		 * Once per arming: LP then POWERDOWN both suspend, and the
+		 * irq wake depth has to match the one disable at resume.
+		 */
+		if (!rmi4_data->wakeup_gesture_armed) {
+			enable_irq_wake(rmi4_data->irq);
+			rmi4_data->wakeup_gesture_armed = true;
+		}
 		goto exit;
 	}
 
@@ -5374,8 +5381,32 @@ static int synaptics_rmi4_resume(struct device *dev)
 	if (rmi4_data->stay_awake)
 		return 0;
 
-	if (rmi4_data->enable_wakeup_gesture) {
+	/*
+	 * By what suspend armed, not by the switch, which may have changed
+	 * since. A double tap already took the controller out of gesture
+	 * mode in the report handler; any other wake (the power key) did
+	 * not, and the soft reset below keeps F12 ctrl20, so do it here:
+	 * otherwise the controller reports gestures only and touch is dead
+	 * until the next double tap. Give it back the NO_SLEEP that suspend
+	 * cleared as well.
+	 */
+	if (rmi4_data->wakeup_gesture_armed) {
+		unsigned char device_ctrl;
+
 		disable_irq_wake(rmi4_data->irq);
+		rmi4_data->wakeup_gesture_armed = false;
+		synaptics_rmi4_wakeup_gesture(rmi4_data, false);
+		if (rmi4_data->no_sleep_setting &&
+				synaptics_rmi4_reg_read(rmi4_data,
+					rmi4_data->f01_ctrl_base_addr,
+					&device_ctrl,
+					sizeof(device_ctrl)) >= 0) {
+			device_ctrl |= NO_SLEEP_ON;
+			synaptics_rmi4_reg_write(rmi4_data,
+					rmi4_data->f01_ctrl_base_addr,
+					&device_ctrl,
+					sizeof(device_ctrl));
+		}
 		goto exit;
 	}
 
