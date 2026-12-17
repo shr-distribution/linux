@@ -423,6 +423,8 @@ static int pn544_remove(struct i2c_client *client)
 	return 0;
 }
 
+//TINNO BEGIN
+//mengchun.li@tinno.com, CDAAAE-998, 20171219
 #ifdef CONFIG_TINNO_PRODUCT_INFO
 int get_nfc_info(char *buf, void *arg0)
 {
@@ -434,6 +436,7 @@ int get_nfc_info(char *buf, void *arg0)
           NFC_FW_VERSION);
 }
 #endif
+//TINNO END
 #ifdef CONFIG_AGENEW_CHARGER_H231_NFC_CONTROL
 #define NFC_ID_GPIO  	 66+329
 #endif

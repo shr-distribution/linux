@@ -59,7 +59,7 @@ enum {
 };
 
 enum {
-	RICHTEK_SPM_CLASS_STATUS, /* this is for Calibration */
+	RICHTEK_SPM_CLASS_STATUS, /* this is for Samsung Calibration */
 	RICHTEK_SPM_CLASS_VVALIDATION,
 	RICHTEK_SPM_CLASS_MAX,
 };

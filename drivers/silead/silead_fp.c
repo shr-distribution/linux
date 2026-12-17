@@ -954,21 +954,7 @@ static int silfp_input_reinit(struct silfp_data *fp_dev)
     return silfp_input_init(fp_dev);
 }
 
-static int silfp_init(struct silfp_data *fp_dev)
-{
-    int status = 0;
-
-    LOG_MSG_DEBUG(INFO_LOG, "[%s] enter\n", __func__);
-    init_completion(&fp_dev->done);
-    spin_lock_init(&fp_dev->irq_lock);
-    INIT_WORK(&fp_dev->work, silfp_work_func);
-
-    /* netlink interface init */
-    status = silfp_netlink_init(fp_dev);
-    if (status == -1) {
-        return status;
-    }
-
+static int init_notifier_call(struct silfp_data *fp_dev){
 #if IS_ENABLED(CONFIG_DRM_MEDIATEK)
     LOG_MSG_DEBUG(INFO_LOG, "[%s] mtk_disp_notifier_register\n", __func__);
     fp_dev->notif.notifier_call = silfp_fb_callback;
@@ -985,6 +971,36 @@ static int silfp_init(struct silfp_data *fp_dev)
     fp_dev->notif.notifier_call = silfp_fb_callback;
     SIL_REGISTER_CLIENT(&fp_dev->notif);
 #endif /* CONFIG_HAS_EARLYSUSPEND */
+	return 0;
+}
+
+static int deinit_notifier_call(struct silfp_data *fp_dev){
+#if IS_ENABLED(CONFIG_DRM_MEDIATEK)
+    mtk_disp_notifier_unregister(&fp_dev->notif);
+#elif IS_ENABLED(CONFIG_HAS_EARLYSUSPEND)
+    if (fp_dev->es.suspend) {
+        unregister_early_suspend(&fp_dev->es);
+    }
+#else
+    fb_unregister_client(&fp_dev->notif);
+#endif /* CONFIG_HAS_EARLYSUSPEND */
+	return 0;
+}
+
+static int silfp_init(struct silfp_data *fp_dev)
+{
+    int status = 0;
+
+    LOG_MSG_DEBUG(INFO_LOG, "[%s] enter\n", __func__);
+    init_completion(&fp_dev->done);
+    spin_lock_init(&fp_dev->irq_lock);
+    INIT_WORK(&fp_dev->work, silfp_work_func);
+
+    /* netlink interface init */
+    status = silfp_netlink_init(fp_dev);
+    if (status == -1) {
+        return status;
+    }
 
     atomic_set(&fp_dev->spionoff_count,0);
 
@@ -1034,14 +1050,7 @@ static void silfp_exit(struct silfp_data *fp_dev)
 {
     LOG_MSG_DEBUG(INFO_LOG, "[%s] enter\n", __func__);
 
-#ifdef CONFIG_HAS_EARLYSUSPEND
-    if (fp_dev->es.suspend) {
-        unregister_early_suspend(&fp_dev->es);
-    }
-#else
-    fb_unregister_client(&fp_dev->notif);
-#endif /* CONFIG_HAS_EARLYSUSPEND */
-
+	deinit_notifier_call(fp_dev);
     //silfp_set_spi(fp_dev, false); /* release SPI resources */
 
     if (silfp_wq) {
@@ -1557,7 +1566,7 @@ int silfp_spi_read_id(void)
     return chipid;
 }
 /*End add for check id*/
-#if 0
+#if 1
 static int silfp_resource_init_check_chip(struct silfp_data *fp_dev, struct fp_dev_init_t *dev_info)
 {
     int status = 0;
@@ -1588,7 +1597,12 @@ static int silfp_resource_init_check_chip(struct silfp_data *fp_dev, struct fp_d
         status = ret;
     }
 /*End add for check id*/
-
+//release: silfp_parse_dts recall by fingerprint silfp_ioctl==>SIFP_IOC_INIT==>silfp_resource_init
+	gpio_free(fp_dev->rst_port);
+	if(fp_dev->pin.pinctrl != NULL){
+		devm_pinctrl_put(fp_dev->pin.pinctrl);
+		fp_dev->pin.pinctrl = NULL;
+	}
 	fp_dev->rst_port = -1;
 	
     return status;
@@ -1604,7 +1618,7 @@ static int silfp_probe(struct platform_device *spi)
 {
     struct silfp_data *fp_dev;
     int    status = 0;
-//    int    id_status = 0;
+    int    id_status = 0;
     //unsigned long		minor;
 
     LOG_MSG_DEBUG(INFO_LOG, "[%s] enter.\n", __func__);
@@ -1656,7 +1670,7 @@ static int silfp_probe(struct platform_device *spi)
     status = cdev_add(&fp_dev->cdev, fp_dev->devt, 1);
     if (status) {
         LOG_MSG_DEBUG(ERR_LOG, "[%s] cdev_add() fail, ret=%d.\n", __func__, status);
-        goto err_cdev;
+        goto err_dev;
     }
 
     atomic_set(&fp_dev->init,0);
@@ -1671,16 +1685,29 @@ static int silfp_probe(struct platform_device *spi)
     silfp_proc_init(fp_dev);
 #endif /* PROC_NODE */
     platform_set_drvdata(spi, fp_dev);
-#if 0
+#if 1
 	id_status = silfp_resource_init_check_chip(fp_dev,&silfp_dev_init_d);
-	if(id_status == 0)
+	if(id_status)
 	{		
-//		fingerprint_name = "silead";
+		status = -ENODEV;
+		goto err_id;
 	}
 #endif	
+	id_status =init_notifier_call(fp_dev);
+	if(id_status)
+	{		
+		status = -ENODEV;
+		goto err_notifier;
+	}
+    LOG_MSG_DEBUG(INFO_LOG, "[%s] success.status=%d\n", __func__,status);
     return status;
 
+err_notifier:
+    deinit_notifier_call(fp_dev);
+err_id:
+    cdev_del(&fp_dev->cdev);
 err_cdev:
+    device_destroy(silfp_class, fp_dev->devt);
     list_del(&fp_dev->device_entry);
 
 err_dev:
@@ -1691,6 +1718,7 @@ err_devt:
     fp_dev->spi = NULL;
     kfree(fp_dev);
     fp_dev = NULL;
+    LOG_MSG_DEBUG(INFO_LOG, "[%s] success.failure=%d\n", __func__,status);
 
     return status;
 }
@@ -1699,6 +1727,7 @@ static int silfp_remove(struct platform_device *spi)
 {
     struct silfp_data	*fp_dev = platform_get_drvdata(spi);
 
+    LOG_MSG_DEBUG(INFO_LOG, "[%s] enter.\n", __func__);
     wake_lock_destroy(&fp_dev->wakelock);
     wake_lock_destroy(&fp_dev->wakelock_hal);
     /* make sure ops on existing fds can abort cleanly */

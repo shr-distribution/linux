@@ -1015,14 +1015,14 @@ static void musb_rx_reinit
 	/* Set RXMAXP with the FIFO size of the endpoint
 	 * to disable double buffer mode.
 	 */
-	/* Enable DMA RxMode1 */
+	/* ALPS00798316, Enable DMA RxMode1 */
 	if (musb->double_buffer_not_ok)
 		musb_writew(ep->regs, MUSB_RXMAXP, ep->max_packet_sz_rx);
 	else {
 		/* qh->maxpacket | ((qh->hb_mult - 1) << 11)); */
 		musb_writew(ep->regs, MUSB_RXMAXP, qh->maxpacket);
 	}
-	/* Enable DMA RxMode1 */
+	/* ALPS00798316, Enable DMA RxMode1 */
 
 	ep->rx_reinit = 0;
 }
@@ -1340,9 +1340,9 @@ finish:
 		if (/*(is_cppi_enabled() || tusb_dma_omap()) && */
 			dma_channel) {
 			/* Candidate for DMA */
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 #ifdef NEVER
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 			dma_channel->actual_len = 0L;
 			qh->segsize = len;
 
@@ -1372,7 +1372,7 @@ finish:
 				csr |= MUSB_RXCSR_DMAENAB;
 #endif
 
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 #else
 			dma_channel->actual_len = 0L;
 			qh->segsize = len;
@@ -1531,7 +1531,7 @@ finish:
 
 			}
 #endif
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 		}
 
 		csr |= MUSB_RXCSR_H_REQPKT;	/* ask packet from the device */
@@ -2314,7 +2314,7 @@ void musb_host_rx(struct musb *musb, u8 epnum)
 	if (dma && (rx_csr & MUSB_RXCSR_DMAENAB)) {
 		xfer_len = dma->actual_len;
 
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 /* DBG(7, "urb->actual_length = %d, xfer_len = %d,
  * urb->transfer_buffer_length = %d,
  * dma->actual_len=%d, qh->maxpacket = %d\n",
@@ -2322,13 +2322,13 @@ void musb_host_rx(struct musb *musb, u8 epnum)
  * dma->actual_len, qh->maxpacket);
  */
 #ifdef NEVER
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 		val &= ~(MUSB_RXCSR_DMAENAB
 				| MUSB_RXCSR_H_AUTOREQ
 				| MUSB_RXCSR_AUTOCLEAR
 				| MUSB_RXCSR_RXPKTRDY);
 
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 #else
 		val &= ~(MUSB_RXCSR_DMAENAB
 				| MUSB_RXCSR_H_AUTOREQ
@@ -2336,7 +2336,7 @@ void musb_host_rx(struct musb *musb, u8 epnum)
 				| MUSB_RXCSR_RXPKTRDY
 				| MUSB_RXCSR_DMAMODE);	/* should be clear! */
 #endif
-/* Enable DMA RxMode1 */
+/* ALPS00798316, Enable DMA RxMode1 */
 
 		musb_writew(hw_ep->regs, MUSB_RXCSR, val);
 

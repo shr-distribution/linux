@@ -2466,7 +2466,11 @@ struct spi_controller *__spi_alloc_controller(struct device *dev,
 
 	device_initialize(&ctlr->dev);
 	ctlr->bus_num = -1;
+#if 1//david_wong
+	ctlr->num_chipselect = 3;
+#else
 	ctlr->num_chipselect = 1;
+#endif
 	ctlr->slave = slave;
 	if (IS_ENABLED(CONFIG_SPI_SLAVE) && slave)
 		ctlr->dev.class = &spi_slave_class;

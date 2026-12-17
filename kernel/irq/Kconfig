@@ -153,4 +153,4 @@ config MTK_FIX_IRQ_RCU_DEAD_LOCK
 	bool "fix irq_enter/rcu dead lock"
 	help
 	  This is a temporary config used for mtk eng load to fix
-	  the rcu warning log print dead lock 32bit system only.
+	  the ALPS07671891 rcu warning log print dead lock 32bit system only.

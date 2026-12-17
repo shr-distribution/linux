@@ -94,7 +94,7 @@ enum aw_bin_dev_profile_id {
 struct aw_acf_hdr {
 	int32_t a_id;				/* acf file ID 0xa15f908 */
 	char project[AW_PROJECT_NAME_MAX];	/* project name */
-	char custom[AW_CUSTOMER_NAME_MAX];	/* custom name*/
+	char custom[AW_CUSTOMER_NAME_MAX];	/* custom name :huawei xiaomi vivo oppo */
 	uint8_t version[AW_CFG_VERSION_MAX];	/* author update version */
 	int32_t author_id;			/* author id */
 	int32_t ddt_size;			/* sub section table entry size */

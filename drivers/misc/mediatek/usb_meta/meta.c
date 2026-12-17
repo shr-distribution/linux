@@ -788,7 +788,7 @@ static ssize_t enable_store(struct device *pdev, struct device_attribute *attr,
 	ret = kstrtoint(buff, 0, &enabled);
 
 	if (enabled && !dev->enabled) {
-		/* 
+		/* ALPS01770952
 		 * Reset next_string_id to 0 before enabling the gadget driver.
 		 * Otherwise, after a large number of enable/disable cycles,
 		 * function bind will fail because

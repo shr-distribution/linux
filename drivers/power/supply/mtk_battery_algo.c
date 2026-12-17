@@ -118,6 +118,7 @@ int get_charger_status(struct mtk_battery *gm)
 
 int get_imix_r(void)
 {
+	/*todo in alps*/
 	return 0;
 }
 

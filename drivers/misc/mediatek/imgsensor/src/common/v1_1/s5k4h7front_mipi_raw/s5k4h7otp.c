@@ -198,9 +198,9 @@ bool S5K4H7_update_awb(unsigned char page)
 void s5k4h7_get_module_info(unsigned char* ucMIFAWB_data)
 {
 	LOG_INF("MID = 0x%02x",ucMIFAWB_data[1]);
-	LOG_INF("PN[0] = 0x%02x",ucMIFAWB_data[2]);
-	LOG_INF("PN[1] = 0x%02x",ucMIFAWB_data[3]);
-	LOG_INF("PN[2] = 0x%02x",ucMIFAWB_data[4]);
+	LOG_INF("Lenovo PN[0] = 0x%02x",ucMIFAWB_data[2]);
+	LOG_INF("Lenovo PN[1] = 0x%02x",ucMIFAWB_data[3]);
+	LOG_INF("Lenovo PN[2] = 0x%02x",ucMIFAWB_data[4]);
 	LOG_INF("Sensor ID = 0x%02x",ucMIFAWB_data[5]);
 	LOG_INF("Lens ID = 0x%02x",ucMIFAWB_data[6]);
 	LOG_INF("VCM ID = 0x%02x",ucMIFAWB_data[7]);

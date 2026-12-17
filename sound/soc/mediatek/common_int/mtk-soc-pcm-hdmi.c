@@ -753,7 +753,7 @@ static int mtk_pcm_hdmi_start(struct snd_pcm_substream *substream)
 #endif
 
 	/* here to set interrupt */
-	/* stereo , multi channel switch A/V sync issue */
+	/* ALPS01889945 , stereo , multi channel switch A/V sync issue */
 	/* 32bit , stereo , 64 BCK  for one count, (hal size)8192 bytes/(64/8) =
 	 * 1024 count
 	 */

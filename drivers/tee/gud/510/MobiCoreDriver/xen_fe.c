@@ -503,7 +503,7 @@ static void xen_fe_backend_changed(struct xenbus_device *xdev,
 	mc_dev_devel("be state changed to %d", be_state);
 
 	if (be_state == l_ctx.last_be_state) {
-		/* Protection against duplicated notifications*/
+		/* Protection against duplicated notifications (TBUG-1387) */
 		mc_dev_devel("be state (%d) already set... ignoring", be_state);
 		return;
 	}

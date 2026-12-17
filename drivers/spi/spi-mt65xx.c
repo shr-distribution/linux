@@ -181,7 +181,8 @@ static const struct mtk_spi_compatible mt6765_compat = {
 };
 
 static const struct mtk_spi_compatible mt6789_compat = {
-	.need_pad_sel = true,
+//	.need_pad_sel = true,
+	.need_pad_sel = false,//david_wong
 	.must_rx = true,
 	.must_tx = true,
 	.enhance_timing = true,
@@ -1014,6 +1015,7 @@ static int mtk_spi_probe(struct platform_device *pdev)
 	master->dev.of_node = pdev->dev.of_node;
 	master->mode_bits = SPI_CPOL | SPI_CPHA | SPI_LSB_FIRST;
 
+	master->num_chipselect =3;//david_wong
 	master->prepare_message = mtk_spi_prepare_message;
 	master->unprepare_message = mtk_spi_unprepare_message;
 	master->transfer_one = mtk_spi_transfer_one;

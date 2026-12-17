@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /* include/video/s1d13xxxfb.h
  *
  * (c) 2004 Simtec Electronics

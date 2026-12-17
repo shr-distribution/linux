@@ -998,6 +998,6 @@ module_init(flashlight_lm3644_init);
 module_exit(flashlight_lm3644_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_AUTHOR("author");
+MODULE_AUTHOR("Ziyu Jiang <jiangziyu@meizu.com>");
 MODULE_DESCRIPTION("MTK Flashlight LM3644 Driver");
 

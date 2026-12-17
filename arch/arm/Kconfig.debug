@@ -1974,7 +1974,7 @@ config MTK_FIX_UNWIND_SPINLOCK_RECURSION
 	depends on PROVE_LOCKING && ARM
 	help
 	  This is a temporary config used for mtk eng load to fix
-	  the spinlock recursion 32bit system only.
+	  the ALPS08324772 spinlock recursion 32bit system only.
 
 	  During the dump backtrace process, the spinlock recursive call problem occurs
           when data_abort occurs in the search_index function.

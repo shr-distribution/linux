@@ -2244,4 +2244,4 @@ module_exit(eta6965_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("I2C eta6965 Driver");
-MODULE_AUTHOR("author mediatek");
+MODULE_AUTHOR("qudong <qudong.ruan@nbbsw.com>");

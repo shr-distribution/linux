@@ -2374,7 +2374,9 @@ int musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 	struct usb_hcd *hcd;
 	struct device_node *np = dev->parent->of_node;
 
+	/* resolve CR ALPS01823375 */
 	u8 u8_busperf3 = 0;
+	/* resolve CR ALPS01823375 */
 
 	/* The driver might handle more features than the board; OK.
 	 * Fail when the board needs a feature that's not enabled.
@@ -2427,11 +2429,13 @@ int musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 
 	musb_platform_prepare_clk(musb);
 
+	/* resolve CR ALPS01823375 */
 	/* u8 u8_busperf3 = 0; */
 	u8_busperf3 = musb_readb(musb->mregs, 0x74);
 	u8_busperf3 &= ~(0x40);
 	u8_busperf3 |= 0x80;
 	musb_writeb(musb->mregs, 0x74, u8_busperf3);
+	/* resolve CR ALPS01823375 */
 
 	status = musb_platform_init(musb);
 

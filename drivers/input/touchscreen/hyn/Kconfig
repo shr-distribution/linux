@@ -1,0 +1,10 @@
+#
+# Hynitron Touchscreen driver configuration
+#
+
+config TOUCHSCREEN_HYN
+    tristate "Hynitron Touchscreen"
+    default n
+    help
+      Say Y here if you have Hynitron touch panel.
+      If unsure, say N.

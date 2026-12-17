@@ -824,6 +824,7 @@ void exec_BAT_EC(int cmd, int param)
 			bm_err(
 				"exe_BAT_EC cmd %d,FG_KERNEL_CMD_AG_LOG_TEST=%d\n",
 				cmd, param);
+			/* timo todo */
 			/* fg_test_ag_cmd(99); */
 
 		}
@@ -4049,6 +4050,7 @@ static void mtk_battery_daemon_handler(struct mtk_battery *gm, void *nl_data,
 			&force_full, sizeof(force_full));
 	}
 	break;
+//timotodo
 	case FG_DAEMON_CMD_GET_ZCV_INTR_CURR:
 	{
 		int zcv_cur = 0;

@@ -23,6 +23,9 @@
 #include <dt-bindings/interconnect/mtk,mmqos.h>
 #include <dt-bindings/thermal/thermal.h>
 #include <generated/autoconf.h>
+
+#define __THIS_PIN_IS_UNUSED_GPIO_NUM__                  (6) //The board does not use this GPIO
+#define __THIS_PIN_IS_UNUSED_GPIO__                      PINMUX_GPIO6__FUNC_GPIO6 //The board does not use this GPIO
 / {
 	model = "MT6789";
 	compatible = "mediatek,MT6789";
@@ -1318,6 +1321,14 @@
 		compatible = "sil,silead_fp-pins";
 	};
 	
+	goodix_fp: fingerprint {
+		compatible = "goodix,plat-driver";
+	};	
+
+	microarray_finger: microarray_finger {
+		compatible = "mediatek,microarray_finger";
+	};
+
 	scpsys: power-controller@10006000 {
 		compatible = "mediatek,mt6789-scpsys", "syscon";
 		reg = <0 0x10006000 0 0x1000>;
@@ -3135,9 +3146,6 @@
 			clock-names = "parent-clk", "sel-clk", "spi-clk";
 		};
 
-		goodix_fp: fingerprint {
-			compatible = "mediatek,goodix-fp";
-		};
 
 		uart0: serial@11002000 {
 			compatible = "mediatek,mt6577-uart";

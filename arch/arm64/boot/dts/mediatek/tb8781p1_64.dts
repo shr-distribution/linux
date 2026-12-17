@@ -812,6 +812,21 @@
                 status = "okay";
         };
 
+    	finger@1 {
+       		compatible = "microarray,microarray-fp";
+       		reg = <1>;
+       		spi-max-frequency = <9600000>;	
+        	fingerprint,touch-int-gpio = <&pio 0 0>;		
+       		status = "okay";
+    	}; 
+#if 0
+	fingerprint@2 {
+		compatible = "goodix,spi-driver";
+		reg = <2>;
+		spi-max-frequency = <8000000>;
+		status = "okay";
+	};
+#endif
 };
 
 &silead_fp {
@@ -895,6 +910,257 @@
         };
     };
 };
+
+&goodix_fp {
+	label = "goodix";
+	gf,gpio_rst = <&pio 157 0>;
+	gf,gpio_irq = <&pio 0 0>;
+	gf,gpio_vdd = <&pio __THIS_PIN_IS_UNUSED_GPIO_NUM__ 0>;//using vio2.8,kernel alwaly on 
+	interrupt-parent = <&pio>;
+	interrupts = <0 IRQ_TYPE_EDGE_RISING 0 0>;
+	vdd-supply = <&mt6358_vio28_reg>;
+
+	pinctrl-names = "default",
+			"gf_before_power_on",
+			"gf_after_power_on",
+			"gf_irq",
+			"gf_reset_high",
+			"gf_reset_low",
+			"gf_vdd_high",
+			"gf_vdd_low";
+	pinctrl-0 = <&gpio_gf_irq_default>, <&gpio_gf_reset_low>,<&gpio_gf_cs_gpio>;
+	pinctrl-1 = <&gpio_gf_irq_default>, <&gpio_gf_reset_low>,<&gpio_gf_cs_gpio>;
+	pinctrl-2 = <&gpio_gf_cs_func>,<&gpio_gf_reset_high>,<&gpio_gf_spi_func>;
+	pinctrl-3 = <&gpio_gf_irq_default>;
+	pinctrl-4 = <&gpio_gf_reset_high>;
+	pinctrl-5 = <&gpio_gf_reset_low>;
+	pinctrl-6 = <&gpio_gf_vdd_high>;
+	pinctrl-7 = <&gpio_gf_vdd_low>;
+	status = "disabled";
+};
+
+&pio {
+	gpio_gf_reset_low:gpio_gf_reset_low{
+		pins_cmd_dat{
+			pinmux = <PINMUX_GPIO157__FUNC_GPIO157>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	gpio_gf_reset_high:gpio_gf_reset_high{
+		pins_cmd_dat{
+			pinmux = <PINMUX_GPIO157__FUNC_GPIO157>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	gpio_gf_irq_default:gpio_gf_irq_default{
+		pins_cmd_dat{
+			pinmux = <PINMUX_GPIO0__FUNC_GPIO0>;
+			slew-rate = <0>;
+			bias-disable;
+		};
+	};
+
+	gpio_gf_cs_gpio:gpio_gf_cs_gpio{
+		pins_cmd_dat{
+			pinmux = <PINMUX_GPIO31__FUNC_SPI0_CSB>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	gpio_gf_cs_func:gpio_gf_cs_func{
+		pins_cmd_dat{
+			pinmux = <PINMUX_GPIO31__FUNC_SPI0_CSB>;
+			drive-strength = <2>;
+		};
+	};
+
+	gpio_gf_spi_func:gpio_gf_spi_func{
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO30__FUNC_SPI0_CLK>,
+				<PINMUX_GPIO31__FUNC_SPI0_CSB>,
+				<PINMUX_GPIO32__FUNC_SPI0_MO>,
+				<PINMUX_GPIO33__FUNC_SPI0_MI>;
+			drive-strength = <2>;
+		};
+	};
+
+	gpio_gf_vdd_low:gpio_gf_vdd_low{
+		pins_cmd_dat{
+			pinmux = <__THIS_PIN_IS_UNUSED_GPIO__>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	gpio_gf_vdd_high:gpio_gf_vdd_high{
+		pins_cmd_dat{
+			pinmux = <__THIS_PIN_IS_UNUSED_GPIO__>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+};	
+
+/* microarray fingerprint ctrl start */
+
+&microarray_finger {
+		interrupt-parent = <&pio>;
+		interrupts = <0 IRQ_TYPE_EDGE_RISING 0 0>;
+		debounce = <0 0>;
+		pinctrl-names = "default", "finger_power_en1", "finger_power_en0","finger_power_18v_en1","finger_power_18v_en0",
+		"finger_reset_en1","finger_reset_en0","finger_spi0_mi_as_spi0_mi","finger_spi0_mi_as_gpio",
+		"finger_spi0_mo_as_spi0_mo","finger_spi0_mo_as_gpio","finger_spi0_clk_as_spi0_clk","finger_spi0_clk_as_gpio",
+		"finger_spi0_cs_as_spi0_cs","finger_spi0_cs_as_gpio", "finger_int_as_int";
+		pinctrl-0 = <&finger_pin_default>;
+		pinctrl-1 = <&finger_power_en1>;
+		pinctrl-2 = <&finger_power_en0>;
+		pinctrl-3 = <&finger_power_18v_en1>;
+		pinctrl-4 = <&finger_power_18v_en0>;
+		pinctrl-5 = <&finger_reset_en1>;
+		pinctrl-6 = <&finger_reset_en0>;
+		pinctrl-7 = <&finger_spi0_mi_as_spi0_mi>;
+		pinctrl-8 = <&finger_spi0_mi_as_gpio>;
+		pinctrl-9 = <&finger_spi0_mo_as_spi0_mo>;
+		pinctrl-10 = <&finger_spi0_mo_as_gpio>;
+		pinctrl-11 = <&finger_spi0_clk_as_spi0_clk>;
+		pinctrl-12 = <&finger_spi0_clk_as_gpio>;
+		pinctrl-13 = <&finger_spi0_cs_as_spi0_cs>;
+		pinctrl-14 = <&finger_spi0_cs_as_gpio>;
+		pinctrl-15 = <&finger_int_as_int>;
+		status = "okay";
+};
+
+&pio {
+	finger_pin_default: finger_pin_default {
+	};
+	finger_power_en1: finger_power_en1 {
+		pins_cmd_dat {
+			pinmux = <__THIS_PIN_IS_UNUSED_GPIO__>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	finger_power_en0: finger_power_en0 {
+		pins_cmd_dat {
+			pinmux = <__THIS_PIN_IS_UNUSED_GPIO__>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	finger_power_18v_en1: finger_power_18v_en1 {
+		pins_cmd_dat {
+			pinmux = <__THIS_PIN_IS_UNUSED_GPIO__>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	finger_power_18v_en0: finger_power_18v_en0 {
+		pins_cmd_dat {
+			pinmux = <__THIS_PIN_IS_UNUSED_GPIO__>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	finger_reset_en1: finger_reset_en1 {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO157__FUNC_GPIO157>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	finger_reset_en0: finger_reset_en0 {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO157__FUNC_GPIO157>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	finger_spi0_mi_as_spi0_mi: finger_spi0_mi_as_spi0_mi {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO33__FUNC_SPI0_MI>;
+			slew-rate = <0>;
+			bias-disable;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_spi0_mi_as_gpio: finger_spi0_mi_as_gpio {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO33__FUNC_GPIO33>;
+			slew-rate = <0>;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_spi0_mo_as_spi0_mo: finger_spi0_mo_as_spi0_mo {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO32__FUNC_SPI0_MO>;
+			slew-rate = <1>;
+			bias-disable;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_spi0_mo_as_gpio: finger_spi0_mo_as_gpio {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO32__FUNC_GPIO32>;
+			slew-rate = <1>;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_spi0_clk_as_spi0_clk: finger_spi0_clk_as_spi0_clk {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO30__FUNC_SPI0_CLK>;
+			slew-rate = <1>;
+			bias-disable;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_spi0_clk_as_gpio: finger_spi0_clk_as_gpio {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO30__FUNC_GPIO30>;
+			slew-rate = <1>;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_spi0_cs_as_spi0_cs: finger_spi0_cs_as_spi0_cs {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO31__FUNC_SPI0_CSB>;
+			slew-rate = <1>;
+			bias-disable;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_spi0_cs_as_gpio: finger_spi0_cs_as_gpio {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO31__FUNC_GPIO31>;
+			slew-rate = <1>;
+			output-low;
+			input-schmit-enable = <0>;
+		};
+	};
+	finger_int_as_int: finger_int_as_int {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO0__FUNC_GPIO0>;
+                        slew-rate = <0>;
+                        bias-disable;
+		};
+	};
+
+};
+/* microarray fingerprint ctrl end */
 
 #include <tb8781p1_64/cust.dtsi>
 #include "mediatek/cust_tcpc_rt1711h.dtsi"
