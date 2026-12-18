@@ -1,0 +1,75 @@
+Partition_Name,Type,Size_KB,,Region,,Group,Reserved,Download,Download_File,OTA_Update,EmptyBoot_Needed,FastBoot_Erase,,FastBoot_Download,,Operation_Type,Addr_Align,Delete_Rule
+,,eng,user,emmc,ufs,,,,,,,eng,user,eng,user,,,
+preloader,Raw data,1024,,EMMC_BOOT1,UFS_LU0,,N,Y,AUTO,Y,N,N,,N,,BOOTLOADERS,,
+preloader_backup,Raw data,1024,,EMMC_BOOT2,UFS_LU1,,N,Y,AUTO,N,N,N,,N,,BOOTLOADERS,,
+pgpt,Raw data,32,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,Y,N,Y,N,AUTO,,
+recovery,Raw data,40960,,EMMC_USER,UFS_LU2,,N,Y,recovery.img,Y,N,Y,,Y,,AUTO,,"eq(TARGET_NO_RECOVERY,yes)"
+misc,Raw data,512,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,,
+para,Raw data,512,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,,
+expdb,Raw data,131072,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,,
+frp,Raw data,1024,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,,"ne(MTK_FACTORY_RESET_PROTECTION_SUPPORT,yes)"
+vbmeta,Raw data,8192,,EMMC_USER,UFS_LU2,,N,Y,vbmeta.img,Y,N,Y,,Y,,AUTO,,"ne(MTK_BOARD_AVB_ENABLE,true)"
+vbmeta_system,Raw data,8192,,EMMC_USER,UFS_LU2,,N,Y,vbmeta_system.img,Y,N,Y,,Y,,AUTO,,"ne(MTK_BOARD_AVB_ENABLE,true) or ne(DYNAMIC_PARTITION_SUPPORT,yes) or eq(PRODUCT_RETROFIT_DYNAMIC_PARTITIONS,yes)"
+vbmeta_vendor,Raw data,8192,,EMMC_USER,UFS_LU2,,N,Y,vbmeta_vendor.img,Y,N,Y,,Y,,AUTO,,"ne(MTK_BOARD_AVB_ENABLE,true) or ne(DYNAMIC_PARTITION_SUPPORT,yes) or eq(PRODUCT_RETROFIT_DYNAMIC_PARTITIONS,yes)"
+nvcfg,EXT4,32768,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,PROTECTED,,
+nvdata,EXT4,65536,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,,
+metadata,Raw data,32768,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,Y,,N,,AUTO,,
+persist,EXT4,49152,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,PROTECTED,,"ne(MTK_PERSIST_PARTITION_SUPPORT,yes)"
+protect1,EXT4,8192,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,PROTECTED,8388608,
+protect2,EXT4,8192,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,PROTECTED,8388608,
+seccfg,Raw data,512,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,8388608,
+otp,Raw data,44032,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,8388608,
+sec1,Raw data,2048,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,8388608,
+proinfo,Raw data,3072,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,PROTECTED,,
+efuse,Raw data,512,,EMMC_USER,UFS_LU2,,N,Y,efuse.img,N,N,N,,N,,AUTO,,"ne(MTK_EFUSE_WRITER_SUPPORT,yes)"
+nvram,Raw data,65536,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,BINREGION,,
+md1img,Raw data,204800,,EMMC_USER,UFS_LU2,,N,Y,md1img.img,Y,N,N,,N,,AUTO,,"len_le(CUSTOM_MODEM,0)"
+md1dsp,Raw data,16384,,EMMC_USER,UFS_LU2,,N,Y,md1dsp.img,Y,N,N,,N,,AUTO,,"eq(MTK_SINGLE_BIN_MODEM_SUPPORT,yes)"
+boot_para,Raw data,1024,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,,
+dram_para,Raw data,25600,,EMMC_USER,UFS_LU2,,N,N,NONE,N,N,N,,N,,AUTO,,
+spmfw,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,spmfw.img,Y,N,N,,N,,AUTO,,"ne(SPM_FW_USE_PARTITION,yes)"
+mcupmfw,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,mcupmfw.img,Y,N,N,,N,,AUTO,,"ne(MCUPM_FW_USE_PARTITION,yes)"
+audio_dsp,Raw data,8192,,EMMC_USER,UFS_LU2,,N,Y,audio_dsp.img,Y,N,N,,N,,AUTO,,"ne(MTK_AUDIODSP_SUPPORT,yes)"
+pi_img,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,pi_img.img,Y,N,N,,N,,AUTO,,
+dpm1,Raw data,4096,,EMMC_USER,UFS_LU2,,N,Y,dpm.img,Y,N,N,,N,,AUTO,,"ne(MTK_DPM_SUPPORT,yes)"
+dpm2,Raw data,4096,,EMMC_USER,UFS_LU2,,N,Y,dpm.img,Y,N,N,,N,,AUTO,,"ne(MTK_DPM_SUPPORT,yes)"
+scp1,Raw data,6144,,EMMC_USER,UFS_LU2,,N,Y,scp.img,Y,N,Y,,Y,,AUTO,,"ne(MTK_TINYSYS_SCP_SUPPORT,yes)"
+scp2,Raw data,6144,,EMMC_USER,UFS_LU2,,N,Y,scp.img,Y,N,Y,,Y,,AUTO,,"ne(MTK_TINYSYS_SCP_SUPPORT,yes)"
+sspm1,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,sspm.img,Y,N,N,,N,,AUTO,,"ne(MTK_TINYSYS_SSPM_SUPPORT,yes)"
+sspm2,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,sspm.img,Y,N,N,,N,,AUTO,,"ne(MTK_TINYSYS_SSPM_SUPPORT,yes)"
+mcupm1,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,mcupm.img,Y,N,N,,N,,AUTO,,"ne(MTK_TINYSYS_MCUPM_SUPPORT,yes)"
+mcupm2,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,mcupm.img,Y,N,N,,N,,AUTO,,"ne(MTK_TINYSYS_MCUPM_SUPPORT,yes)"
+gpueb,Raw data,1024,,EMMC_USER,UFS_LU2,,N,Y,gpueb.img,Y,N,N,,N,,AUTO,,"ne(MTK_TINYSYS_GPUEB_SUPPORT,yes)"
+apusys1,Raw data,4096,,EMMC_USER,UFS_LU2,,N,Y,apusys.img,Y,N,N,,N,,AUTO,,"ne(MTK_APUSYS_TINYSYS_SUPPORT,yes)"
+apusys2,Raw data,4096,,EMMC_USER,UFS_LU2,,N,Y,apusys.img,Y,N,N,,N,,AUTO,,"ne(MTK_APUSYS_TINYSYS_SUPPORT,yes)"
+mvpu_algo1,Raw data,65536,,EMMC_USER,UFS_LU2,,N,Y,mvpu_algo.img,Y,N,N,,N,,AUTO,,"ne(MTK_VPU2_SUPPORT,yes)"
+mvpu_algo2,Raw data,65536,,EMMC_USER,UFS_LU2,,N,Y,mvpu_algo.img,Y,N,N,,N,,AUTO,,"ne(MTK_VPU2_SUPPORT,yes)"
+cam_vpu1,Raw data,8192,,EMMC_USER,UFS_LU2,,N,Y,cam_vpu1.img,Y,N,N,,N,,AUTO,,"ne(MTK_VPU_SUPPORT,yes)"
+cam_vpu2,Raw data,19456,,EMMC_USER,UFS_LU2,,N,Y,cam_vpu2.img,Y,N,N,,N,,AUTO,,"ne(MTK_VPU_SUPPORT,yes)"
+cam_vpu3,Raw data,18432,,EMMC_USER,UFS_LU2,,N,Y,cam_vpu3.img,Y,N,N,,N,,AUTO,,"ne(MTK_VPU_SUPPORT,yes)"
+connsys_bt,Raw data,8192,,EMMC_USER,UFS_LU2,,N,N,connsys_bt.img,N,N,N,,N,,AUTO,,
+connsys_wifi,Raw data,8192,,EMMC_USER,UFS_LU2,,N,N,connsys_wifi.img,N,N,N,,N,,AUTO,,
+connsys_gnss,Raw data,8192,,EMMC_USER,UFS_LU2,,N,N,connsys_gnss.img,N,N,N,,N,,AUTO,,
+gz1,Raw data,32768,,EMMC_USER,UFS_LU2,,N,Y,gz.img,Y,N,N,,N,,AUTO,,
+gz2,Raw data,32768,,EMMC_USER,UFS_LU2,,N,Y,gz.img,Y,N,N,,N,,AUTO,,
+lk1,Raw data,4096,,EMMC_USER,UFS_LU2,,N,Y,lk.img,Y,Y,Y,N,Y,N,AUTO,,
+lk2,Raw data,4096,,EMMC_USER,UFS_LU2,,N,Y,lk.img,Y,N,Y,N,Y,N,AUTO,,
+boot,Raw data,65536,,EMMC_USER,UFS_LU2,,N,Y,boot.img,Y,N,Y,,Y,,AUTO,,
+vendor_boot,Raw data,65536,,EMMC_USER,UFS_LU2,,N,Y,vendor_boot.img,Y,N,Y,,Y,,AUTO,,"le(PRODUCT_SHIPPING_API_LEVEL,30)"
+logo,Raw data,24576,,EMMC_USER,UFS_LU2,,N,Y,logo.bin,N,Y,Y,N,Y,N,AUTO,,
+dtbo,Raw data,8192,,EMMC_USER,UFS_LU2,,N,Y,dtbo.img,Y,N,Y,,Y,,AUTO,,
+tee1,Raw data,5120,,EMMC_USER,UFS_LU2,,N,Y,tee.img,Y,Y,N,,N,,AUTO,,"ne(MTK_ATF_SUPPORT,yes) and ne(MTK_TEE_SUPPORT,yes)"
+tee2,Raw data,5120,,EMMC_USER,UFS_LU2,,N,Y,tee.img,Y,N,N,,N,,AUTO,,"ne(MTK_ATF_SUPPORT,yes) and ne(MTK_TEE_SUPPORT,yes)"
+odm,EXT4,32768,,EMMC_USER,UFS_LU2,main,N,Y,odm.img,Y,N,Y,,Y,,AUTO,8388608,"ne(TARGET_COPY_OUT_ODM,odm)"
+product,EXT4,409600,,EMMC_USER,UFS_LU2,main,N,Y,product.img,Y,N,Y,,Y,,AUTO,,
+vendor,EXT4,524288,,EMMC_USER,UFS_LU2,main,N,Y,vendor.img,Y,N,Y,,Y,,AUTO,8388608,
+system,EXT4,3145728,,EMMC_USER,UFS_LU2,main,N,Y,system.img,Y,N,Y,,Y,,AUTO,8388608,
+system_ext,EXT4,262144,,EMMC_USER,UFS_LU2,main,N,Y,system_ext.img,Y,N,Y,,Y,,AUTO,,
+vendor_dlkm,EXT4,32768,,EMMC_USER,UFS_LU2,main,N,Y,vendor_dlkm.img,Y,N,Y,,Y,,AUTO,8388608,"ne(TARGET_COPY_OUT_VENDOR_DLKM,vendor_dlkm)"
+odm_dlkm,EXT4,32768,,EMMC_USER,UFS_LU2,main,N,Y,vendor_dlkm.img,Y,N,Y,,Y,,AUTO,8388608,"ne(TARGET_COPY_OUT_ODM_DLKM,odm_dlkm)"
+super,Raw data,4718592,,EMMC_USER,UFS_LU2,,N,Y,super.img,Y,N,Y,,Y,,AUTO,8388608,"ne(DYNAMIC_PARTITION_SUPPORT,yes) or eq(PRODUCT_RETROFIT_DYNAMIC_PARTITIONS,yes)"
+cache,EXT4,442368,,EMMC_USER,UFS_LU2,,N,Y,cache.img,N,N,Y,,Y,,AUTO,8388608,
+userdata,EXT4,3145728,,EMMC_USER,UFS_LU2,,N,Y,userdata.img,N,N,Y,,Y,,NEEDRESIZE,8388608,
+mrdump,Raw data,33554432,,EMMC_USER,UFS_LU2,,Y,N,NONE,N,N,N,,N,,RESERVED,,"eq(TARGET_BUILD_VARIANT,user)"
+flashinfo,Raw data,16384,,EMMC_USER,UFS_LU2,,Y,N,NONE,N,N,N,,N,,RESERVED,,
+sgpt,Raw data,32,,EMMC_USER,UFS_LU2,,Y,N,NONE,N,N,N,,N,,RESERVED,,

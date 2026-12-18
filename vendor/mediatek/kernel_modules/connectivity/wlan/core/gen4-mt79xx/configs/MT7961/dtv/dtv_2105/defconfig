@@ -1,0 +1,17 @@
+
+$(warning MTK_ANDROID_VERSION=$(MTK_ANDROID_VERSION))
+ifneq ($(filter t-% u-%, $(MTK_ANDROID_VERSION)),)
+ccflags-y += -DCFG_SUPPORT_RESET_TRIGGERED_VENDOR_EVENT=1
+CFG_SUPPORT_OLD_VENDOR_HAL=n
+else
+CFG_SUPPORT_OLD_VENDOR_HAL=y
+endif
+
+ccflags-y += -DCFG_CHIP_RESET_USE_DTS_GPIO_NUM=1
+ccflags-y += -DCFG_CHIP_RESET_USE_MSTAR_GPIO_API=1
+ccflags-y += -DCHIP_RESET_DTS_COMPATIBLE_NAME='"mstar,gpio-wifi-ctl"'
+ccflags-y += -DCHIP_RESET_GPIO_PROPERTY_NAME='"wifi-ctl-gpio"'
+ccflags-y += -DCHIP_RESET_INVERT_PROPERTY_NAME='"none"'
+ccflags-y += -DCHIP_RESET_DEFAULT_VAL_PROPERTY_NAME='"none"'
+
+ccflags-y += -DCFG_ENABLE_SER_WAKE_LOCK=1
