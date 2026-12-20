@@ -125,14 +125,6 @@ config BT_HCIBPA10X
 	  Say Y here to compile support for HCI BPA10x devices into the
 	  kernel or say M to compile it as module (bpa10x).
 
-config BT_MSM_SLEEP
-	tristate "MSM Bluesleep driver"
-	depends on BT && SERIAL_MSM_HS
-	default n
-	help
-	  Bluetooth MSM bluesleep driver.
-	  This driver provides support for BTS sleep.
-
 config BT_HCIBFUSB
 	tristate "HCI BlueFRITZ! USB driver"
 	depends on USB
@@ -268,10 +260,25 @@ config BT_WILINK
 	  Say Y here to compile support for Texas Instrument's WiLink7 driver
 	  into the kernel or say M to compile it as module.
 
+endmenu
+
+# The options below are board support for the Bluetooth chip (power, UART pin
+# setup and the sleep protocol), driven from user space through rfkill and
+# /proc/bluetooth/sleep. They do not use the Bluetooth stack itself, so they
+# are also offered when the stack comes from backports (BACKPORT_BT) and the
+# one of this tree (BT) is off.
+config BT_MSM_SLEEP
+	tristate "MSM Bluesleep driver"
+	depends on (BT || BACKPORT_BT) && SERIAL_MSM_HS
+	default n
+	help
+	  Bluetooth MSM bluesleep driver.
+	  This driver provides support for BTS sleep.
+
 # LGE_CHANGE_S, [BT][younghyun.kwon@lge.com], 2013-01-29
 config LGE_BLUETOOTH
 	bool "LGE Bluetooth driver"
-	depends on BT
+	depends on BT || BACKPORT_BT
 	default n
 	help
 	  LGE Bluetooth driver.
@@ -285,4 +292,3 @@ config LGE_BLUESLEEP
 	  LGE Bluetooth sleep driver.
 	  This driver provides support for LGE BT Sleep.
 # LGE_CHANGE_E, [BT][younghyun.kwon@lge.com], 2013-01-29
-endmenu

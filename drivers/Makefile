@@ -91,6 +91,10 @@ obj-$(CONFIG_THERMAL)		+= thermal/
 obj-$(CONFIG_WATCHDOG)		+= watchdog/
 obj-$(CONFIG_MD)		+= md/
 obj-$(CONFIG_BT)		+= bluetooth/
+# bluesleep does not need the Bluetooth stack of this tree (see its Kconfig entry)
+ifndef CONFIG_BT
+obj-$(CONFIG_BT_MSM_SLEEP)	+= bluetooth/
+endif
 obj-$(CONFIG_ACCESSIBILITY)	+= accessibility/
 obj-$(CONFIG_ISDN)		+= isdn/
 obj-$(CONFIG_EDAC)		+= edac/
