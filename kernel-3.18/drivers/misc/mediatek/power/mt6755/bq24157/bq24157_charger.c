@@ -1218,7 +1218,6 @@ static struct of_device_id bq2415x_charger_match_table[] = {
 
 static const struct i2c_device_id bq2415x_charger_id[] = {
 	{ "bq2415x", BQ24157 },
-	{ "swithing_charger", BQ24157 },
 	{},
 };
 

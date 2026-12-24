@@ -111,7 +111,7 @@ static atomic_t open_flag = ATOMIC_INIT(0);
 static atomic_t m_flag = ATOMIC_INIT(0);
 static atomic_t o_flag = ATOMIC_INIT(0);
 
-static const struct i2c_device_id mmc3630x_i2c_id[] = {{MMC3630X_DEV_NAME,0},{"msensor",0},{}};
+static const struct i2c_device_id mmc3630x_i2c_id[] = {{MMC3630X_DEV_NAME,0},{}};
 //static struct i2c_board_info __initdata i2c_mmc3630x={ I2C_BOARD_INFO("mmc3630x", (MMC3630X_I2C_ADDR>>1))};
 
 /* Maintain  cust info here */

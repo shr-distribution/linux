@@ -97,7 +97,7 @@ static int PS_MAX_XTALK = 30000;  //factory max crosstalk, if real crosstalk > m
 #define PACKAGE_SIZE 			48
 #define I2C_RETRY_COUNT 		2
 int i2c_max_count=8;
-static const struct i2c_device_id epl_sensor_i2c_id[] = {{EPL_DEV_NAME,0},{"alsps",0},{}};
+static const struct i2c_device_id epl_sensor_i2c_id[] = {{EPL_DEV_NAME,0},{}};
 //static struct i2c_board_info __initdata i2c_epl_sensor= { I2C_BOARD_INFO(EPL_DEV_NAME, (0x92>>1))};
 /******************************************************************************
  * extern functions
