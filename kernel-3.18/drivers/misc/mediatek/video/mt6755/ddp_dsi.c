@@ -248,7 +248,7 @@ t_dsi_context _dsi_context[DSI_INTERFACE_NUM];
  * PROPER-FIX: keep Linux-owned DSI config/start enabled. The old M6
  * isolation skip leaves DSI in CMD mode after any stop/restart sequence.
  */
-#define M6_LK_HANDOFF_SKIP_FIRST_DSI_CONFIG 1
+#define M6_LK_HANDOFF_SKIP_FIRST_DSI_CONFIG 0
 /*
  * ISOLATION: #73 proves the first Linux takeover can skip the DSI timing/VM
  * programming path when LK left MIPITX enabled. Replay it once, with markers.
@@ -267,7 +267,8 @@ t_dsi_context _dsi_context[DSI_INTERFACE_NUM];
  */
 #define M6_FORCE_FIRST_DSI_CONFIG_ON_LK_MIPITX 0
 
-#define M6_BOOT_PLL_REPROG 1
+/* Stock leaves the PLL alone when LK already runs the link at the panel rate. */
+#define M6_BOOT_PLL_REPROG 0
 
 PDSI_REGS DSI_REG[2] = {0};
 PDSI_PHY_REGS DSI_PHY_REG[2] = {0};
