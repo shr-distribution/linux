@@ -29,6 +29,10 @@ MTK_PLATFORM := $(subst ",,$(CONFIG_MTK_PLATFORM))
 ARCH_MTK_PROJECT := $(subst ",,$(CONFIG_ARCH_MTK_PROJECT))
 
 obj-y				+= kd_sensorlist.o
+ifneq ($(wildcard $(srctree)/drivers/misc/mediatek/imgsensor/src/$(MTK_PLATFORM)/camera_project/$(ARCH_MTK_PROJECT)/camera_hw/kd_project_sensorlist.h),)
+# The second rear camera is on a bus of its own.
+CFLAGS_kd_sensorlist.o		+= -DKD_PROJECT_SENSOR_LIST -DSUPPORT_I2C_BUS_NUM3=1
+endif
 obj-$(CONFIG_HUAWEI_DSM)	+= mtk_camera_dsm.o
 $(info -= project path  $(srctree)/drivers/misc/mediatek/imgsensor/src/$(MTK_PLATFORM)/camera_project/$(ARCH_MTK_PROJECT)/ =-)
 

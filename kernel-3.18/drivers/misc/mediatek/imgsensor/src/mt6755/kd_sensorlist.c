@@ -237,7 +237,15 @@ static struct platform_device camerahw_platform_device = {
 #endif
 struct platform_device* pCamerahw_platform_device;
 static struct i2c_client *g_pstI2Cclient;
+#if SUPPORT_I2C_BUS_NUM3 != SUPPORT_I2C_BUS_NUM2
+/* The second rear camera has a client of its own, which replaces the front camera's while it is in use. */
+static struct i2c_client *g_pstI2CclientSub;
+static struct i2c_client *g_pstI2CclientMain2;
+#define g_pstI2Cclient2 \
+    (*((gI2CBusNum == SUPPORT_I2C_BUS_NUM3 && g_pstI2CclientMain2) ? &g_pstI2CclientMain2 : &g_pstI2CclientSub))
+#else
 static struct i2c_client *g_pstI2Cclient2;
+#endif
 
 /* 81 is used for V4L driver */
 static dev_t g_CAMERA_HWdevno = MKDEV(250, 0);
@@ -4542,6 +4550,43 @@ struct i2c_driver CAMERA_HW_i2c_driver2 = {
     .id_table = CAMERA_HW_i2c_id2,
 };
 
+#if SUPPORT_I2C_BUS_NUM3 != SUPPORT_I2C_BUS_NUM2
+static int CAMERA_HW_i2c_probe3(struct i2c_client *client, const struct i2c_device_id *id)
+{
+    client->timing = 400;
+    client->ext_flag &= ~I2C_POLLING_FLAG;
+    g_pstI2CclientMain2 = client;
+    return 0;
+}
+
+static int CAMERA_HW_i2c_remove3(struct i2c_client *client)
+{
+    g_pstI2CclientMain2 = NULL;
+    return 0;
+}
+
+static const struct of_device_id CAMERA_HW3_i2c_driver_of_ids[] = {
+    { .compatible = "mediatek,camera_main2", },
+    {}
+};
+
+static const struct i2c_device_id CAMERA_HW_i2c_id3[] = {
+    { "kd_camera_hw_bus3", 0 },
+    {}
+};
+
+static struct i2c_driver CAMERA_HW_i2c_driver3 = {
+    .probe = CAMERA_HW_i2c_probe3,
+    .remove = CAMERA_HW_i2c_remove3,
+    .driver = {
+    .name = "kd_camera_hw_bus3",
+    .owner = THIS_MODULE,
+    .of_match_table = CAMERA_HW3_i2c_driver_of_ids,
+    },
+    .id_table = CAMERA_HW_i2c_id3,
+};
+#endif
+
 /*******************************************************************************
 * CAMERA_HW_probe
 ********************************************************************************/
@@ -4590,6 +4635,12 @@ static int CAMERA_HW_resume(struct platform_device *pdev)
 ********************************************************************************/
 static int CAMERA_HW_probe2(struct platform_device *pdev)
 {
+#if SUPPORT_I2C_BUS_NUM3 != SUPPORT_I2C_BUS_NUM2
+    int ret = i2c_add_driver(&CAMERA_HW_i2c_driver3);
+
+    if (ret)
+        return ret;
+#endif
     return i2c_add_driver(&CAMERA_HW_i2c_driver2);
 }
 
@@ -4599,6 +4650,9 @@ static int CAMERA_HW_probe2(struct platform_device *pdev)
 static int CAMERA_HW_remove2(struct platform_device *pdev)
 {
     i2c_del_driver(&CAMERA_HW_i2c_driver2);
+#if SUPPORT_I2C_BUS_NUM3 != SUPPORT_I2C_BUS_NUM2
+    i2c_del_driver(&CAMERA_HW_i2c_driver3);
+#endif
     return 0;
 }
 

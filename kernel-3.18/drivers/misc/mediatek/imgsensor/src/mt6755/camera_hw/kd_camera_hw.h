@@ -131,6 +131,8 @@ typedef enum {
 	AFVDD,
 	SUB_DVDD,
 	MAIN2_DVDD,
+	MIPI_SEL,
+	MIPISWITCH_VCC,
 } PowerType;
 
 typedef enum {

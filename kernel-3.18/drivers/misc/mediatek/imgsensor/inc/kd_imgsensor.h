@@ -119,6 +119,9 @@ NSFeature :  : RAWSensorInfo < _id >  :  : getFlickerPara \
 #define IMX377_SENSOR_ID                        0x0377
 #define IMX278_SENSOR_ID                        0x0278
 #define GC2375_SENSOR_ID                        0x2375
+#define S5K4H7_SENSOR_ID                        0x487B
+#define SP2509_SENSOR_ID                        0x2509
+#define C2590_SENSOR_ID                         0x0202
 #define IMX258_SENSOR_ID                        0x0258
 #define IMX258_MONO_SENSOR_ID                   0x0259
 #define IMX230_SENSOR_ID                        0x0230
@@ -306,6 +309,9 @@ NSFeature :  : RAWSensorInfo < _id >  :  : getFlickerPara \
 #define SENSOR_DRVNAME_IMX278_TRULY_MIPI_RAW    "imx278trulymipiraw"
 #define SENSOR_DRVNAME_IMX278_MIPI_RAW          "imx278mipiraw"
 #define SENSOR_DRVNAME_GC2375_MIPI_RAW          "gc2375mipiraw"
+#define SENSOR_DRVNAME_S5K4H7_MIPI_RAW          "s5k4h7mipiraw"
+#define SENSOR_DRVNAME_SP2509_MIPI_RAW          "sp2509mipiraw"
+#define SENSOR_DRVNAME_C2590_MIPI_RAW           "c2590mipiraw"
 #define SENSOR_DRVNAME_IMX258_MIPI_RAW          "imx258mipiraw"
 #define SENSOR_DRVNAME_IMX258_MIPI_MONO         "imx258mipimono"
 #define SENSOR_DRVNAME_IMX230_MIPI_RAW          "imx230mipiraw"
