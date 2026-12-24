@@ -572,7 +572,6 @@ void xt_compat_match_from_user(struct xt_entry_match *m, void **dstptr,
 	struct compat_xt_entry_match *cm = (struct compat_xt_entry_match *)m;
 	int pad, off = xt_compat_match_offset(match);
 	u_int16_t msize = cm->u.user.match_size;
-	char name[sizeof(m->u.user.name)];
 
 	m = *dstptr;
 	memcpy(m, cm, sizeof(*cm));
@@ -585,10 +584,12 @@ void xt_compat_match_from_user(struct xt_entry_match *m, void **dstptr,
 		memset(m->data + match->matchsize, 0, pad);
 
 	msize += off;
+	/*
+	 * Leave the name alone: it shares a union with the pointer to the match,
+	 * which compat_check_entry() still needs. Writing it belongs to the later
+	 * kernels that look the match up again.
+	 */
 	m->u.user.match_size = msize;
-	strlcpy(name, match->name, sizeof(name));
-	module_put(match->me);
-	strncpy(m->u.user.name, name, sizeof(m->u.user.name));
 
 	*size += off;
 	*dstptr += msize;
@@ -933,7 +934,6 @@ void xt_compat_target_from_user(struct xt_entry_target *t, void **dstptr,
 	struct compat_xt_entry_target *ct = (struct compat_xt_entry_target *)t;
 	int pad, off = xt_compat_target_offset(target);
 	u_int16_t tsize = ct->u.user.target_size;
-	char name[sizeof(t->u.user.name)];
 
 	t = *dstptr;
 	memcpy(t, ct, sizeof(*ct));
@@ -946,10 +946,8 @@ void xt_compat_target_from_user(struct xt_entry_target *t, void **dstptr,
 		memset(t->data + target->targetsize, 0, pad);
 
 	tsize += off;
+	/* the name stays as it is, see xt_compat_match_from_user() */
 	t->u.user.target_size = tsize;
-	strlcpy(name, target->name, sizeof(name));
-	module_put(target->me);
-	strncpy(t->u.user.name, name, sizeof(t->u.user.name));
 
 	*size += off;
 	*dstptr += tsize;
