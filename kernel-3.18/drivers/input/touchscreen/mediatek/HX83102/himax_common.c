@@ -1120,9 +1120,6 @@ static void himax_report_points(struct himax_ts_data *ts)
             x = hx_touch_data->hx_coord_buf[base] << 8 | hx_touch_data->hx_coord_buf[base + 1];
             y = (hx_touch_data->hx_coord_buf[base + 2] << 8 | hx_touch_data->hx_coord_buf[base + 3]);
             w = hx_touch_data->hx_coord_buf[(ts->nFinger_support * 4) + loop_i];
-            /* M6T: panel+digitizer mounted 180deg; flip X and Y so touch matches the r180 display */
-            x = ic_data->HX_X_RES - x;
-            y = ic_data->HX_Y_RES - y;
             if(x >= 0 && x <= ts->pdata->abs_x_max && y >= 0 && y <= ts->pdata->abs_y_max)
             {
                 hx_touch_data->finger_num--;
