@@ -1,0 +1,12 @@
+#
+# AW869x Haptic Driver
+#
+config AW869X_HAPTIC
+	tristate "Awinic AW869X haptic driver"
+	depends on I2C
+	help
+	  Say Y here to enable the Awinic AW869X haptic/vibrator driver
+	  (used by the Meizu M6T). Registers an Android timed_output
+	  "vibrator" device and loads aw869x_haptic.bin firmware.
+
+	  If unsure, say N.
