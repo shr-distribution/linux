@@ -2472,8 +2472,11 @@ int himax_chip_common_suspend(struct himax_ts_data *ts)
     ts->pre_finger_mask = 0;
     if (ts->pdata->powerOff3V3 && ts->pdata->power)
         ts->pdata->power(0);
-    himax_regulator_switch(0);
-    tpd_gpio_output(0, 0);
+    /*
+     * Leave the supply and reset line alone: touch and display are one chip,
+     * powered and reset by the LCM driver. The panel is already initialised
+     * when the touch resume runs, so a power cycle here would wipe it.
+     */
     I("%s: END \n", __func__);
     return 0;
 }
@@ -2497,7 +2500,6 @@ int himax_chip_common_resume(struct himax_ts_data *ts)
 
     if (ts->pdata->powerOff3V3 && ts->pdata->power)
         ts->pdata->power(1);
-    himax_regulator_switch(1);
 
 #ifdef HX_CHIP_STATUS_MONITOR
     if(g_chip_monitor_data->HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
