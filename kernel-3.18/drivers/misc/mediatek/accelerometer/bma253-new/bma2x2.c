@@ -1489,7 +1489,7 @@ struct i2c_client *bma2x2_client;
 /*----------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------*/
-static const struct i2c_device_id bma2x2_i2c_id[] = {{BMA2x2_DEV_NAME, 0}, {} };
+static const struct i2c_device_id bma2x2_i2c_id[] = {{BMA2x2_DEV_NAME, 0}, {"gsensor", 0}, {} };
 //twz modify
 #ifndef CONFIG_OF
 static struct i2c_board_info __initdata bma2x2_i2c_info = {

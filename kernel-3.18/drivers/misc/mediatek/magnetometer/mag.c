@@ -69,7 +69,7 @@ static void mag_work_func(struct work_struct *work)
 			cxt->drv_data[i].mag_data.status = status;
 			m_pre_ns = cxt->drv_data[i].mag_data.time;
 			cxt->drv_data[i].mag_data.time = cur_ns;
-			MAG_ERR("meidong: m_pre_ns:%lld, cur_ns:%lld\n" , m_pre_ns, cur_ns);
+			MAG_LOG("m_pre_ns:%lld, cur_ns:%lld\n" , m_pre_ns, cur_ns);
 			if (true ==  cxt->is_first_data_after_enable_mag) {
 				m_pre_ns = cur_ns;
 				cxt->is_first_data_after_enable_mag = false;
@@ -82,7 +82,7 @@ static void mag_work_func(struct work_struct *work)
 				}
 			}
 			while ((cur_ns - m_pre_ns) >= delay_ms*1800000LL) {
-				MAG_ERR("meidong: m_pre_ns:%lld, cur_ns:%lld\n" , m_pre_ns, cur_ns);
+				MAG_LOG("m_pre_ns:%lld, cur_ns:%lld\n" , m_pre_ns, cur_ns);
 				m_pre_ns += delay_ms*1000000LL;
 				mag_data_report(MAGNETIC, cxt->drv_data[i].mag_data.values[0],
 					cxt->drv_data[i].mag_data.values[1],
@@ -110,7 +110,7 @@ static void mag_work_func(struct work_struct *work)
 			cxt->drv_data[i].mag_data.status = status;
 			o_pre_ns = cxt->drv_data[i].mag_data.time;
 			cxt->drv_data[i].mag_data.time = cur_ns;
-			MAG_ERR("meidong: o_pre_ns:%lld, cur_ns:%lld\n" , o_pre_ns, cur_ns);
+			MAG_LOG("o_pre_ns:%lld, cur_ns:%lld\n" , o_pre_ns, cur_ns);
 			if (true ==  cxt->is_first_data_after_enable_ori) {
 				o_pre_ns = cur_ns;
 				cxt->is_first_data_after_enable_ori = false;
@@ -123,7 +123,7 @@ static void mag_work_func(struct work_struct *work)
 				}
 			}
 			while ((cur_ns - o_pre_ns) >= delay_ms*1800000LL) {
-				MAG_ERR("meidong: o_pre_ns:%lld, cur_ns:%lld\n" , o_pre_ns, cur_ns);
+				MAG_LOG("o_pre_ns:%lld, cur_ns:%lld\n" , o_pre_ns, cur_ns);
 				o_pre_ns += delay_ms*1000000LL;
 				mag_data_report(ORIENTATION, cxt->drv_data[i].mag_data.values[0],
 					cxt->drv_data[i].mag_data.values[1],

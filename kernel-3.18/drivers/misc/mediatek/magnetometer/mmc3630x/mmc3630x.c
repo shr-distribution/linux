@@ -23,6 +23,7 @@
 #include <asm/atomic.h>
 #include <linux/atomic.h>
 #include <linux/delay.h>
+#include <linux/math64.h>
 #include <linux/input.h>
 #include <linux/workqueue.h>
 #include <linux/kobject.h>
@@ -100,6 +101,7 @@ static struct i2c_client *this_client = NULL;
 
 // calibration msensor and orientation data
 static int sensor_data[CALIBRATION_DATA_SIZE];
+static bool sensor_data_valid;	/* set once a calibration daemon has sent data */
 static struct mutex sensor_data_mutex;
 static struct mutex read_i2c_xyz;
 /* static DECLARE_WAIT_QUEUE_HEAD(data_ready_wq); */
@@ -111,7 +113,7 @@ static atomic_t open_flag = ATOMIC_INIT(0);
 static atomic_t m_flag = ATOMIC_INIT(0);
 static atomic_t o_flag = ATOMIC_INIT(0);
 
-static const struct i2c_device_id mmc3630x_i2c_id[] = {{MMC3630X_DEV_NAME,0},{}};
+static const struct i2c_device_id mmc3630x_i2c_id[] = {{MMC3630X_DEV_NAME,0},{"msensor",0},{}};
 //static struct i2c_board_info __initdata i2c_mmc3630x={ I2C_BOARD_INFO("mmc3630x", (MMC3630X_I2C_ADDR>>1))};
 
 /* Maintain  cust info here */
@@ -642,6 +644,7 @@ static int ECS_SaveData(int buf[12])
 
 	mutex_lock(&sensor_data_mutex);
 	memcpy(sensor_data, buf, sizeof(sensor_data));
+	sensor_data_valid = true;
 	mutex_unlock(&sensor_data_mutex);
 
 #if DEBUG
@@ -2724,10 +2727,40 @@ static int mmc3630x_o_get_data(int* x ,int* y,int* z, int* status)
 	return 0;
 }
 
+/*
+ * The field as the chip measures it, without the calibration of the vendor's daemon (memsicd3630x, a
+ * 64-bit Android program that a 32-bit userland cannot run): in units of 1/CONVERT_M_DIV uT.
+ */
+static int mmc3630x_get_uncalibrated(int *x, int *y, int *z, int *status)
+{
+	struct mmc3630x_i2c_data *obj = i2c_get_clientdata(this_client);
+	int raw[3], out[3] = {0, 0, 0};
+	int i;
+
+	if (ECS_ReadXYZData(raw, 3) != 0)
+		return -EIO;
+
+	/* MMC3630X_SENSITIVITY_X counts are 1 gauss, 100 uT */
+	for (i = 0; i < 3; i++)
+		out[obj->cvt.map[i]] = obj->cvt.sign[i] *
+			(int)div_s64((s64)(raw[i] - MMC3630X_OFFSET_X) * 100 * CONVERT_M_DIV,
+				     MMC3630X_SENSITIVITY_X);
+
+	*x = out[0];
+	*y = out[1];
+	*z = out[2];
+	*status = 1;	/* low accuracy */
+	return 0;
+}
+
 static int mmc3630x_m_get_data(int* x ,int* y,int* z, int* status)
 {
 	mutex_lock(&sensor_data_mutex);
-	
+	if (!sensor_data_valid) {
+		mutex_unlock(&sensor_data_mutex);
+		return mmc3630x_get_uncalibrated(x, y, z, status);
+	}
+
 	*x = sensor_data[4] * CONVERT_M;
 	*y = sensor_data[5] * CONVERT_M;
 	*z = sensor_data[6] * CONVERT_M;
@@ -2757,8 +2790,9 @@ static int mmc3630x_i2c_probe(struct i2c_client *client, const struct i2c_device
 	memset(data, 0, sizeof(struct mmc3630x_i2c_data));
 
 	data->hw = hw;
-	data->hw->direction = 5; //change direction for SM31
+	data->hw->direction = 1;	/* what the stock kernel of the M6T sets here */
 	atomic_set(&data->layout, data->hw->direction);
+	hwmsen_get_convert(data->hw->direction, &data->cvt);
 	atomic_set(&data->trace, 0);
 
 	mutex_init(&sensor_data_mutex);
@@ -2991,17 +3025,18 @@ static int mmc3630x_remove(void)
 /*----------------------------------------------------------------------------*/
 static int __init mmc3630x_init(void)
 {
-	//const char *name = "mediatek,mmc3630x";
-	const char *name = "mediatek,arima_msensor";
+	const char *name = "mediatek,mmc3630x";
 
 	printk("mmc3630x_init\n");
 
 	hw = get_mag_dts_func(name, hw);
 	
-	printk("mmc3630x_init addr0 = 0x%x,addr1 = 0x%x,i2c_num = %d \n",hw->i2c_addr[0],hw->i2c_addr[1],hw->i2c_num);
-	
-	if (!hw)
+	if (!hw) {
+		/* probe dereferences hw, so do not offer the driver without it */
 		MAGN_ERR("get dts info fail\n");
+		return -ENODEV;
+	}
+	printk("mmc3630x_init addr0 = 0x%x,addr1 = 0x%x,i2c_num = %d \n",hw->i2c_addr[0],hw->i2c_addr[1],hw->i2c_num);
 
 	mag_driver_add(&mmc3630x_init_info);
 	

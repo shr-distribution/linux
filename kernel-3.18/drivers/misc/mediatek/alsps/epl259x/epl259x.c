@@ -46,7 +46,7 @@
  * driver info
 *******************************************************************************/
 #define COMPATIABLE_NAME "mediatek,epl259x"
-#define CUST_COMPATIABLE_NAME "mediatek,cust_epl259x"
+#define CUST_COMPATIABLE_NAME "mediatek,epl259x"
 #define DRIVER_VERSION          "3.0.0"
 #define EPL_DEV_NAME   		    "EPL259x"
 /******************************************************************************
@@ -97,7 +97,7 @@ static int PS_MAX_XTALK = 30000;  //factory max crosstalk, if real crosstalk > m
 #define PACKAGE_SIZE 			48
 #define I2C_RETRY_COUNT 		2
 int i2c_max_count=8;
-static const struct i2c_device_id epl_sensor_i2c_id[] = {{EPL_DEV_NAME,0},{}};
+static const struct i2c_device_id epl_sensor_i2c_id[] = {{EPL_DEV_NAME,0},{"alsps",0},{}};
 //static struct i2c_board_info __initdata i2c_epl_sensor= { I2C_BOARD_INFO(EPL_DEV_NAME, (0x92>>1))};
 /******************************************************************************
  * extern functions
@@ -2172,15 +2172,12 @@ int epl_sensor_setup_eint(struct i2c_client *client)
 			APS_ERR("IRQ LINE NOT AVAILABLE!!\n");
 			return -EINVAL;
 		}
-		enable_irq(epl_sensor_obj->irq);
 	}
 	else
 	{
 		APS_ERR("null irq node!!\n");
 		return -EINVAL;
 	}
-
-	enable_irq(epl_sensor_obj->irq);
 #endif				/* #ifndef FPGA_EARLY_PORTING */
 
 	return 0;
@@ -4116,7 +4113,9 @@ static int __init epl_sensor_init(void)
 
     if (!hw)
     {
-    	APS_ERR("get dts info fail\n");
+	/* probe dereferences hw, so do not offer the driver without it */
+	APS_ERR("get dts info fail\n");
+	return -ENODEV;
     }
 
 #if MTK_LTE
