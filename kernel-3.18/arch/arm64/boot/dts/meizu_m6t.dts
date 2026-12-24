@@ -2308,6 +2308,17 @@
 				compatible = "mediatek,swithing_charger";
 				reg = <0x6a>;
 				status = "okay";
+				/* what the stock kernel writes: regs 1, 4, 5 and 6 */
+				ti,bq2415x,enable-term;
+				ti,bq2415x,current-sensor-mohm = <68>;
+				ti,bq2415x,charge-voltage = <4200>;
+				ti,bq2415x,charge-current = <550>;
+				ti,bq2415x,input-current-limit = <500>;
+				ti,bq2415x,input-voltage-limit = <4440>;
+				ti,bq2415x,safety-max-charge-voltage = <4400>;
+				ti,bq2415x,safety-max-charge-current = <1250>;
+				ti,bq2415x,vbatlow-volt = <3700>;
+				ti,bq2415x,term-current = <100>;
 			};
 
 			msensor@0f {

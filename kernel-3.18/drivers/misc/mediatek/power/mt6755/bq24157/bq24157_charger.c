@@ -710,7 +710,7 @@ static int bq2415x_charging(struct charger_device *chg_dev, bool enable)
 	ret = bq2415x_read_byte(bq, BQ2415X_REG_01, &val);
 
 	if (!ret)
-		bq->charge_enabled = !!(val & BQ2415X_CHARGE_ENABLE_MASK);
+		bq->charge_enabled = !(val & BQ2415X_CHARGE_ENABLE_MASK);
 	
 	return ret;
 }
@@ -740,18 +740,36 @@ static int bq2415x_is_charging_done(struct charger_device *chg_dev, bool *done)
 	return ret;
 }
 
+/*
+ * Charge current in mA for each ICHG code, as in CS_VTH of the stock M6T
+ * kernel (68 mOhm sense resistor). Below the first entry the chip can only do
+ * its fixed low charge current.
+ */
+static const u32 bq2415x_ichg_ma[] = {
+	550, 650, 750, 850, 1050, 1150, 1350, 1450
+};
+
 static int bq2415x_set_chargecurrent(struct charger_device *chg_dev, u32 curr)
 {
 	struct bq2415x *bq = dev_get_drvdata(&chg_dev->dev);
-	u8 ichg;
+	u8 ichg = 0;
 	u32 req_uA = curr;
 	int ret;
+	int i;
 	
 	curr /= 1000; /*to mA */
-	
-	ichg = (curr * bq->cfg.sensor_mohm / 100 -  BQ2415X_ICHG_BASE) / BQ2415X_ICHG_LSB;
 
-	ichg <<= BQ2415X_ICHG_SHIFT;
+	/* the stock kernel selects the low charge current up to 350 mA */
+	ret = bq2415x_update_bits(bq, BQ2415X_REG_05, BQ2415X_LOW_CHG_MASK,
+				  curr <= 350 ? BQ2415X_LOW_CHG_MASK : 0);
+	if (ret || curr <= 350)
+		return ret;
+
+	/* highest step that does not exceed the request */
+	for (i = ARRAY_SIZE(bq2415x_ichg_ma) - 1; i > 0; i--)
+		if (bq2415x_ichg_ma[i] <= curr)
+			break;
+	ichg = i << BQ2415X_ICHG_SHIFT;
 	
 	pr_debug("[M6_CHG] set_chargecurrent req_uA=%u req_mA=%u sensor_mohm=%d reg=0x%02X\n",
 		req_uA, curr, bq->cfg.sensor_mohm, ichg);
@@ -768,16 +786,11 @@ static int bq2415x_get_chargecurrent(struct charger_device *chg_dev, u32 *curr)
 	struct bq2415x *bq = dev_get_drvdata(&chg_dev->dev);
 	u8 val;
 	int ret;
-	int ichg;
 	
 	ret = bq2415x_read_byte(bq, BQ2415X_REG_04, &val);
-	if (!ret) {
-		ichg = ((u32)(val & BQ2415X_ICHG_MASK ) >> BQ2415X_ICHG_SHIFT) * BQ2415X_ICHG_LSB;
-		ichg +=  BQ2415X_ICHG_BASE;
-		ichg = ichg * 100 / bq->cfg.sensor_mohm;
-		
-		*curr = ichg * 1000; /*to uA*/
-	}
+	if (!ret)
+		*curr = bq2415x_ichg_ma[(val & BQ2415X_ICHG_MASK) >>
+					BQ2415X_ICHG_SHIFT] * 1000; /*to uA*/
 	
 	return ret;
 }
@@ -835,7 +848,7 @@ static int bq2415x_set_input_volt_limit(struct charger_device *chg_dev, u32 volt
 
 	pr_debug("val:0x%02X\n", val);
 	
-	return bq2415x_update_bits(bq, BQ2415X_REG_06,
+	return bq2415x_update_bits(bq, BQ2415X_REG_05,
 				BQ2415X_VSREG_MASK, val);
 }
 
@@ -978,9 +991,29 @@ static struct bq2415x *bq2415x_from_mchr(struct mtk_charger_info *mchr_info)
 	return container_of(mchr_info, struct bq2415x, mchr_info);
 }
 
+/*
+ * Called before every charging decision. The chip falls back to its defaults
+ * when its 32 s timer runs out, so write the fixed settings again.
+ */
 static int bq2415x_mchr_hw_init(struct mtk_charger_info *mchr_info, void *data)
 {
-	return 0;
+	struct bq2415x *bq = bq2415x_from_mchr(mchr_info);
+	int ret;
+
+	ret = bq2415x_set_safety_reg(bq, bq->cfg.safety_chg_mv,
+				     bq->cfg.safety_chg_ma);
+	if (!ret)
+		ret = bq2415x_reset_watchdog_timer(bq->chg_dev);
+	if (!ret)
+		ret = bq2415x_enable_term(bq, bq->cfg.enable_term);
+	if (!ret)
+		ret = bq2415x_set_vbatlow_volt(bq, bq->cfg.batlow_mv);
+	if (!ret)
+		ret = bq2415x_set_term_current(bq, bq->cfg.iterm_ma);
+	if (!ret)
+		ret = bq2415x_set_input_volt_limit(bq->chg_dev,
+						   bq->cfg.ivl_mv * 1000);
+	return ret;
 }
 
 static int bq2415x_mchr_dump_register(struct mtk_charger_info *mchr_info,
@@ -1218,6 +1251,7 @@ static struct of_device_id bq2415x_charger_match_table[] = {
 
 static const struct i2c_device_id bq2415x_charger_id[] = {
 	{ "bq2415x", BQ24157 },
+	{ "swithing_charger", BQ24157 },
 	{},
 };
 

@@ -63,6 +63,8 @@
 #endif
 #include <mt-plat/upmu_common.h>
 #include <mach/mt_pmic.h>
+
+extern int primary_display_is_sleepd(void);
 #define GPIO_BOARD_ID (GPIO54|0x80000000)
 extern int board_gpio54;
 extern int g_set_charging_current;
@@ -354,30 +356,27 @@ PMU_STATUS do_jeita_state_machine(void)
 }
 
 
+/*
+ * Same limits as the stock M6T kernel: no charging below 0 or above 45 degrees,
+ * at most 600 mA up to 14 degrees, and at most 900 mA with the display on.
+ * A current of 0 makes pchr_turn_on_charging() switch the charger off.
+ */
 static void set_jeita_charging_current(void)
 {
-	if (BMT_status.charger_type == STANDARD_HOST)
-		return;
-#ifdef CONFIG_USB_IF
-	if (BMT_status.charger_type == STANDARD_HOST)
-		return;
-#endif
+	int temp = BMT_status.temperature;
+	u32 limit = CHARGE_CURRENT_1500_00_MA;
 
-	if (g_temp_status == TEMP_NEG_10_TO_POS_0) {
-		g_temp_CC_value = CHARGE_CURRENT_350_00_MA;
-		g_temp_input_CC_value = CHARGE_CURRENT_500_00_MA;
-		battery_log(BAT_LOG_CRTI, "[BATTERY] JEITA set charging current : %d\r\n",
-					g_temp_CC_value);
-	}
-	else if (g_temp_status == TEMP_POS_0_TO_POS_10) {
-		g_temp_CC_value = CHARGE_CURRENT_800_00_MA; 	/* for low temp */
-		battery_log(BAT_LOG_CRTI, "[BATTERY] JEITA 0-10 set charging current : %d\r\n",
-				    g_temp_CC_value);
-	}
-	else if (g_temp_status == TEMP_POS_45_TO_POS_60) {
-		g_temp_CC_value = CHARGE_CURRENT_1000_00_MA;
-		battery_log(BAT_LOG_CRTI, "[BATTERY] JEITA 45-60 set charging current : %d\r\n",
-				    g_temp_CC_value);
+	if (temp < 0 || temp > 45)
+		limit = CHARGE_CURRENT_0_00_MA;
+	else if (temp < 15)
+		limit = CHARGE_CURRENT_600_00_MA;
+	else if (!primary_display_is_sleepd())
+		limit = CHARGE_CURRENT_900_00_MA;
+
+	if (g_temp_CC_value > limit) {
+		g_temp_CC_value = limit;
+		battery_log(BAT_LOG_CRTI, "[BATTERY] %d degrees, charging current limited to %d\r\n",
+			    temp, g_temp_CC_value);
 	}
 }
 
