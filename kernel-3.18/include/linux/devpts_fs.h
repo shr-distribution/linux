@@ -15,8 +15,13 @@
 
 #include <linux/errno.h>
 
+struct file;
+struct path;
+
 #ifdef CONFIG_UNIX98_PTYS
 
+/* the ptmx node of the devpts to use for an opened one */
+struct inode *devpts_get_ptmx(struct file *filp, struct path *pts);
 int devpts_new_index(struct inode *ptmx_inode);
 void devpts_kill_index(struct inode *ptmx_inode, int idx);
 void devpts_add_ref(struct inode *ptmx_inode);

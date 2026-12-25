@@ -569,6 +569,52 @@ void devpts_kill_index(struct inode *ptmx_inode, int idx)
 	mutex_unlock(&allocated_ptys_lock);
 }
 
+/**
+ * devpts_get_ptmx -- find the ptmx node a pty is opened with
+ * @filp: the opened ptmx node
+ * @pts: set to the devpts the pty goes in, to be released with path_put()
+ *
+ * A ptmx node outside devpts stands for the one in the devpts mounted on "pts"
+ * next to it, as from Linux 4.7 on, so that a container with a devpts of its
+ * own can have a plain /dev/ptmx. Without one, it is the initial devpts.
+ */
+struct inode *devpts_get_ptmx(struct file *filp, struct path *pts)
+{
+	struct inode *inode = file_inode(filp);
+#ifdef CONFIG_DEVPTS_MULTIPLE_INSTANCES
+	struct path path = filp->f_path;
+	struct dentry *parent;
+	int err;
+#endif
+
+	pts->mnt = NULL;
+	pts->dentry = NULL;
+#ifdef CONFIG_DEVPTS_MULTIPLE_INSTANCES
+	if (inode->i_sb->s_magic == DEVPTS_SUPER_MAGIC)
+		return inode;
+
+	/* The node itself may be bind-mounted into place */
+	path_get(&path);
+	while (path.dentry == path.mnt->mnt_root && follow_up(&path))
+		;
+	parent = dget_parent(path.dentry);
+	err = vfs_path_lookup(parent, path.mnt, "pts", 0, pts);
+	dput(parent);
+	path_put(&path);
+	if (err) {
+		pts->mnt = NULL;
+		pts->dentry = NULL;
+		return inode;
+	}
+
+	if (pts->dentry == pts->mnt->mnt_root &&
+	    pts->mnt->mnt_sb->s_magic == DEVPTS_SUPER_MAGIC &&
+	    DEVPTS_SB(pts->mnt->mnt_sb)->ptmx_dentry)
+		return DEVPTS_SB(pts->mnt->mnt_sb)->ptmx_dentry->d_inode;
+#endif
+	return inode;
+}
+
 /*
  * pty code needs to hold extra references in case of last /dev/tty close
  */

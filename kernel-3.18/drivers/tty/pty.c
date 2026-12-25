@@ -22,6 +22,7 @@
 #include <linux/uaccess.h>
 #include <linux/bitops.h>
 #include <linux/devpts_fs.h>
+#include <linux/path.h>
 #include <linux/slab.h>
 #include <linux/mutex.h>
 #include <linux/poll.h>
@@ -777,6 +778,8 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 {
 	struct tty_struct *tty;
 	struct inode *slave_inode;
+	struct inode *ptmx;
+	struct path pts;
 	int retval;
 	int index;
 
@@ -789,9 +792,11 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 	if (retval)
 		return retval;
 
+	ptmx = devpts_get_ptmx(filp, &pts);
+
 	/* find a device that is not in use. */
 	mutex_lock(&devpts_mutex);
-	index = devpts_new_index(inode);
+	index = devpts_new_index(ptmx);
 	if (index < 0) {
 		retval = index;
 		mutex_unlock(&devpts_mutex);
@@ -813,7 +818,7 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 	mutex_unlock(&tty_mutex);
 
 	set_bit(TTY_PTY_LOCK, &tty->flags); /* LOCK THE SLAVE */
-	tty->driver_data = inode;
+	tty->driver_data = ptmx;
 
 	/*
 	 * In the case where all references to ptmx inode are dropped and we
@@ -825,11 +830,11 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 	 * destroyed (devpts instance unmounted), before /dev/tty is closed and
 	 * on its release devpts_kill_index is called.
 	 */
-	devpts_add_ref(inode);
+	devpts_add_ref(ptmx);
 
 	tty_add_file(tty, filp);
 
-	slave_inode = devpts_pty_new(inode,
+	slave_inode = devpts_pty_new(ptmx,
 			MKDEV(UNIX98_PTY_SLAVE_MAJOR, index), index,
 			tty->link);
 	if (IS_ERR(slave_inode)) {
@@ -843,15 +848,18 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 		goto err_release;
 
 	tty_unlock(tty);
+	path_put(&pts);
 	return 0;
 err_release:
 	tty_unlock(tty);
 	tty_release(inode, filp);
+	path_put(&pts);
 	return retval;
 out:
 	mutex_unlock(&tty_mutex);
-	devpts_kill_index(inode, index);
+	devpts_kill_index(ptmx, index);
 err_file:
+	path_put(&pts);
 	tty_free_file(filp);
 	return retval;
 }
