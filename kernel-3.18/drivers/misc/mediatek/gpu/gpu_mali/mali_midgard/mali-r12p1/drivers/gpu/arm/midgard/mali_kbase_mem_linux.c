@@ -1511,6 +1511,20 @@ int kbase_mem_import(struct kbase_context *kctx, enum base_mem_import_type type,
 			goto no_gpu_va;
 		/* return real GPU VA */
 		*gpu_va = reg->start_pfn << PAGE_SHIFT;
+
+#ifdef CONFIG_DMA_SHARED_BUFFER
+		/*
+		 * Keep a dma-buf mapped for as long as it is imported, as later
+		 * versions of this driver do, and not only while a job runs
+		 * that lists it: the SurfaceFlinger of Android 17 samples
+		 * buffers in jobs that do not. If this fails the jobs that do
+		 * list it still map it.
+		 */
+		if (type == BASE_MEM_IMPORT_TYPE_UMM &&
+				!kbase_sticky_resource_acquire(kctx, *gpu_va))
+			dev_warn(kctx->kbdev->dev,
+				"dma-buf not mapped on import\n");
+#endif
 	}
 
 	/* clear out private flags */

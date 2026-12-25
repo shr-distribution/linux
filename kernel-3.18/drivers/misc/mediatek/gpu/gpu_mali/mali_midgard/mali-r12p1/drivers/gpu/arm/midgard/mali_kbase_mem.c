@@ -2350,6 +2350,21 @@ struct kbase_mem_phy_alloc *kbase_map_external_resource(
 				reg->gpu_alloc->imported.umm.current_mapping_usage_count--;
 				goto exit;
 			}
+		} else {
+			struct dma_buf_attachment *attachment =
+				reg->gpu_alloc->imported.umm.dma_attachment;
+			struct sg_table *sgt;
+
+			/*
+			 * Mapped since the import. Have the exporter map it
+			 * again all the same: that is where ion writes back
+			 * what the CPU has changed.
+			 */
+			sgt = dma_buf_map_attachment(attachment,
+					DMA_BIDIRECTIONAL);
+			if (!IS_ERR_OR_NULL(sgt))
+				dma_buf_unmap_attachment(attachment, sgt,
+						DMA_BIDIRECTIONAL);
 		}
 		break;
 	}
