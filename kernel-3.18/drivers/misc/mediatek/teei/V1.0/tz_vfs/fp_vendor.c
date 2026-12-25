@@ -5,9 +5,9 @@
 #include <linux/mutex.h>
 
 
-#define FPC_VENDOR_ID       0x12
+#define FPC_VENDOR_ID       0x1b
 #define SILEAD_VENDOR_ID 	0x03
-#define GOODIX_VENDOR_ID    0x05
+#define GOODIX_VENDOR_ID    0x13
 #define CHIPSAIL_VENDOR_ID    0x04
 
 int fp_vendor_active = 0;
@@ -31,7 +31,7 @@ int get_fp_vendor(void)
 
     p_temp = (uint32_t *)&fp_vendor_id_64;
     fp_vendor_id_32 = *p_temp;
-//    fp_vendor_id_32 = (fp_vendor_id_32 >> 8) & 0xff;
+    fp_vendor_id_32 = (fp_vendor_id_32 >> 8) & 0xff;
 
     printk("%s:%d->0x%x\n", __func__, __LINE__, fp_vendor_id_32);
 

@@ -3,9 +3,10 @@
 
 enum {
     FP_VENDOR_INVALID = 0,
+    /* teei_daemon knows these two by number */
     FPC_VENDOR,
-    SILEAD_VENDOR,
     GOODIX_VENDOR,
+    SILEAD_VENDOR,
     CHIPSAIL_VENDOR,
 };
 

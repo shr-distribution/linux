@@ -8,7 +8,7 @@
 #define CANCEL_BUFF_SIZE		(4096)
 #define TEEI_CONFIG_FULL_PATH_DEV_NAME "/dev/teei_config"
 #define TEEI_CONFIG_DEV "teei_config"
-#define TEEI_CONFIG_IOC_MAGIC 0x5B777E /* "TEEI Client" */
+#define TEEI_CONFIG_IOC_MAGIC 'T'
 #define TEEI_CONFIG_IOCTL_INIT_TEEI _IOWR(TEEI_CONFIG_IOC_MAGIC, 3, int)
 //add by changjingyang begin
 #define TEEI_CONFIG_IOCTL_UNLOCK	_IOWR(TEEI_CONFIG_IOC_MAGIC, 4, int)

@@ -16,7 +16,7 @@
 #define SHMEM_ENABLE			0
 #define SHMEM_DISABLE			1
 
-#define VDRV_MAX_SIZE			(0x80000)
+#define VDRV_MAX_SIZE			(0x100000)
 
 #define FAST_CREAT_NQ			(0x40)
 #define FAST_ACK_CREAT_NQ		(0x41)
@@ -45,7 +45,7 @@
 #define BLOCK_MAX_COUNT			(NQ_BUFF_SIZE / NQ_BLOCK_SIZE - 1)
 
 #define FP_SYS_NO			(100)
-#define FP_BUFF_SIZE			(512 * 1024)
+#define FP_BUFF_SIZE			(1024 * 1024)
 
 #define CANCEL_MESSAGE_SIZE		(4096)
 #define KEYMASTER_SYS_NO		(101)
@@ -60,7 +60,7 @@
 #endif
 
 #define CTL_BUFF_SIZE			(4096)
-#define VDRV_MAX_SIZE			(0x80000)
+#define VDRV_MAX_SIZE			(0x100000)
 #define NQ_VALID			1
 
 #define TEEI_VFS_NUM			0x8
