@@ -273,6 +273,18 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_low\n", __func__);
 		return ret;
 	}
+	gf_dev->pins_power_high = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "power_high");
+	if (IS_ERR(gf_dev->pins_power_high)) {
+		ret = PTR_ERR(gf_dev->pins_power_high);
+		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl power_high\n", __func__);
+		return ret;
+	}
+	gf_dev->pins_power_low = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "power_low");
+	if (IS_ERR(gf_dev->pins_power_low)) {
+		ret = PTR_ERR(gf_dev->pins_power_low);
+		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl power_low\n", __func__);
+		return ret;
+	}
 	gf_debug(DEBUG_LOG, "%s, get pinctrl success!\n", __func__);
 
 #endif
@@ -296,17 +308,34 @@ static int gf_get_sensor_dts_info(void)
 	return 0;
 }
 
-static void gf_hw_power_enable(u8 onoff)
+/*
+ * The sensor supply is switched by a GPIO. After switching it on the chip needs
+ * a reset pulse, otherwise it does not answer on SPI (same sequence and timing
+ * as the stock M1811 kernel).
+ */
+static void gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
 {
-	/* TODO: LDO configure */
 	static int enable = 1;
 
+#ifdef CONFIG_OF
+	if (IS_ERR_OR_NULL(gf_dev->pinctrl_gpios) ||
+	    IS_ERR_OR_NULL(gf_dev->pins_power_high) ||
+	    IS_ERR_OR_NULL(gf_dev->pins_power_low))
+		return;
+#endif
+
 	if (onoff && enable) {
-		/* TODO:  set power  according to actual situation  */
-		/* hwPowerOn(MT6331_POWER_LDO_VIBR, VOL_2800, "fingerprint"); */
+#ifdef CONFIG_OF
+		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_power_high);
+		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_low);
+		mdelay(15);
+		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_high);
+#endif
 		enable = 0;
 	} else if (!onoff && !enable) {
-		/* hwPowerDown(MT6331_POWER_LDO_VIBR, "fingerprint"); */
+#ifdef CONFIG_OF
+		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_power_low);
+#endif
 		enable = 1;
 	}
 }
@@ -706,7 +735,6 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		return -EINVAL;
 	}
 
-	pr_err("[M6_FP_IOC] nr=%u dir=%u sz=%u\n", _IOC_NR(cmd), _IOC_DIR(cmd), _IOC_SIZE(cmd));
 	switch (_IOC_NR(cmd)) { /* M6: dispatch by cmd number to tolerate HAL/driver GF_IOC dir/size ABI skew */
 	case _IOC_NR(GF_IOC_INIT):
 		gf_debug(INFO_LOG, "%s: GF_IOC_INIT gf init======\n", __func__);
@@ -809,12 +837,12 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 	case _IOC_NR(GF_IOC_ENABLE_POWER):
 		gf_debug(INFO_LOG, "%s: GF_IOC_ENABLE_POWER ======\n", __func__);
-		gf_hw_power_enable(1);
+		gf_hw_power_enable(gf_dev, 1);
 		break;
 
 	case _IOC_NR(GF_IOC_DISABLE_POWER):
 		gf_debug(INFO_LOG, "%s: GF_IOC_DISABLE_POWER ======\n", __func__);
-		gf_hw_power_enable(0);
+		gf_hw_power_enable(gf_dev, 0);
 		break;
 
 	case _IOC_NR(GF_IOC_INPUT_KEY_EVENT):
@@ -894,7 +922,7 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		list_del(&gf_dev->device_entry);
 		unregister_chrdev_region(gf_dev->devno, 1);
 		class_destroy(gf_dev->class);
-		gf_hw_power_enable(0);
+		gf_hw_power_enable(gf_dev, 0);
 		gf_spi_clk_enable(gf_dev, 0);
 		kfree(gf_dev->spi_buffer);
 		gf_dev->spi_buffer = NULL;
@@ -994,7 +1022,7 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		break;
 #endif /* SUPPORT_REE_SPI */
 	default:
-		pr_err("[M6_FP_IOC] UNHANDLED nr=%u cmd=0x%x\n", _IOC_NR(cmd), cmd);
+		gf_debug(ERR_LOG, "%s: unhandled ioctl 0x%x\n", __func__, cmd);
 		gf_debug(ERR_LOG, "gf doesn't support this command(%x)\n", cmd);
 		break;
 	}
@@ -1653,7 +1681,7 @@ static int gf_probe(struct spi_device *spi)
 	gf_get_sensor_dts_info();
 
 	/*enable the power*/
-	gf_hw_power_enable(1);
+	gf_hw_power_enable(gf_dev, 1);
 	gf_bypass_flash_gpio_cfg();
 	gf_spi_clk_enable(gf_dev, 1);
 
@@ -1806,7 +1834,7 @@ err_class:
 #ifdef SUPPORT_REE_SPI
 err_fw:
 #endif
-	gf_hw_power_enable(0);
+	gf_hw_power_enable(gf_dev, 0);
 	gf_spi_clk_enable(gf_dev, 0);
 	kfree(gf_dev->spi_buffer);
 err_buf:
@@ -1862,7 +1890,7 @@ static int gf_remove(struct spi_device *spi)
 
 	unregister_chrdev_region(gf_dev->devno, 1);
 	class_destroy(gf_dev->class);
-	gf_hw_power_enable(0);
+	gf_hw_power_enable(gf_dev, 0);
 	gf_spi_clk_enable(gf_dev, 0);
 
 	spin_lock_irq(&gf_dev->spi_lock);

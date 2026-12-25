@@ -177,6 +177,7 @@ struct gf_device {
 	struct pinctrl_state *pins_default;
 	struct pinctrl_state *pins_miso_spi, *pins_miso_pullhigh, *pins_miso_pulllow;
 	struct pinctrl_state *pins_reset_high, *pins_reset_low;
+	struct pinctrl_state *pins_power_high, *pins_power_low;
 #endif
 };
 
