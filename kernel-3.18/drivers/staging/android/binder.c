@@ -5906,6 +5906,9 @@ static const struct file_operations binder_fops = {
 	.release = binder_release,
 };
 
+static char *binder_devices_param = CONFIG_ANDROID_BINDER_DEVICES;
+module_param_named(devices, binder_devices_param, charp, S_IRUGO);
+
 static int __init init_binder_device(const char *name)
 {
 	int ret;
@@ -6195,6 +6198,7 @@ BINDER_DEBUG_ENTRY(transaction_log);
 static int __init binder_init(void)
 {
 	int ret;
+	char *device_name, *device_names;
 #ifdef BINDER_MONITOR
 	struct task_struct *th;
 
@@ -6233,15 +6237,20 @@ static int __init binder_init(void)
 	if (binder_debugfs_dir_entry_root)
 		binder_debugfs_dir_entry_proc = debugfs_create_dir("proc",
 								   binder_debugfs_dir_entry_root);
-	ret = init_binder_device("binder");
-	if (ret)
-		return ret;
-	ret = init_binder_device("hwbinder");
-	if (ret)
-		return ret;
-	ret = init_binder_device("vndbinder");
-	if (ret)
-		return ret;
+
+	/*
+	 * Copy the module_parameter string, because we don't want to
+	 * tokenize it in-place. The devices keep pointers into the copy.
+	 */
+	device_names = kstrdup(binder_devices_param, GFP_KERNEL);
+	if (!device_names)
+		return -ENOMEM;
+
+	while ((device_name = strsep(&device_names, ","))) {
+		ret = init_binder_device(device_name);
+		if (ret)
+			return ret;
+	}
 
 	if (binder_debugfs_dir_entry_root) {
 		debugfs_create_file("state",
