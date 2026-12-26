@@ -20,6 +20,7 @@
 #include <linux/buffer_head.h>	/* grr. try_to_release_page,
 				   do_invalidatepage */
 #include <linux/cleancache.h>
+#include <linux/shmem_fs.h>
 #include "internal.h"
 
 
@@ -617,6 +618,14 @@ int vmtruncate_range(struct inode *inode, loff_t lstart, loff_t lend)
 		return -ENOSYS;
 
 	mutex_lock(&inode->i_mutex);
+	if (inode->i_op->truncate_range == shmem_truncate_range) {
+		int error = shmem_may_punch_hole(inode);
+
+		if (error) {
+			mutex_unlock(&inode->i_mutex);
+			return error;
+		}
+	}
 	inode_dio_wait(inode);
 	unmap_mapping_range(mapping, holebegin, holelen, 1);
 	inode->i_op->truncate_range(inode, lstart, lend);
