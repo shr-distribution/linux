@@ -394,7 +394,7 @@
 		CALL(sys_renameat2)
 		CALL(sys_seccomp)
 		CALL(sys_getrandom)
-/* 385 */	CALL(sys_ni_syscall)		/* memfd_create */
+/* 385 */	CALL(sys_memfd_create)
 		CALL(sys_ni_syscall)		/* bpf */
 		CALL(sys_ni_syscall)		/* execveat */
 		CALL(sys_ni_syscall)		/* userfaultfd */
