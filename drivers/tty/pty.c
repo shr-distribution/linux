@@ -603,6 +603,7 @@ static const struct tty_operations pty_unix98_ops = {
 static int ptmx_open(struct inode *inode, struct file *filp)
 {
 	struct tty_struct *tty;
+	struct inode *ptmx;
 	int retval;
 	int index;
 
@@ -612,13 +613,16 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 	if (retval)
 		return retval;
 
+	/* The devpts the pty goes in, held until tty_release() */
+	ptmx = devpts_get_ptmx(filp);
+
 	/* find a device that is not in use. */
 	tty_lock();
-	index = devpts_new_index(inode);
+	index = devpts_new_index(ptmx);
 	tty_unlock();
 	if (index < 0) {
 		retval = index;
-		goto err_file;
+		goto err_ref;
 	}
 
 	mutex_lock(&tty_mutex);
@@ -632,10 +636,11 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 	}
 
 	set_bit(TTY_PTY_LOCK, &tty->flags); /* LOCK THE SLAVE */
+	tty->driver_data = ptmx;
 
 	tty_add_file(tty, filp);
 
-	retval = devpts_pty_new(inode, tty->link);
+	retval = devpts_pty_new(ptmx, tty->link);
 	if (retval)
 		goto err_release;
 
@@ -650,9 +655,10 @@ err_release:
 	tty_release(inode, filp);
 	return retval;
 out:
-	devpts_kill_index(inode, index);
+	devpts_kill_index(ptmx, index);
 	tty_unlock();
-err_file:
+err_ref:
+	devpts_del_ref(ptmx);
 	tty_free_file(filp);
 	return retval;
 }

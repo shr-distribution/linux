@@ -538,6 +538,72 @@ void devpts_kill_index(struct inode *ptmx_inode, int idx)
 	mutex_unlock(&allocated_ptys_lock);
 }
 
+/*
+ * The pty code holds these references from ptmx_open() to the last close, so
+ * that the devpts instance outlives the pty even when the ptmx node it was
+ * opened with is not in that devpts.
+ */
+void devpts_add_ref(struct inode *ptmx_inode)
+{
+	struct super_block *sb = pts_sb_from_inode(ptmx_inode);
+
+	atomic_inc(&sb->s_active);
+	ihold(ptmx_inode);
+}
+
+void devpts_del_ref(struct inode *ptmx_inode)
+{
+	struct super_block *sb = pts_sb_from_inode(ptmx_inode);
+
+	iput(ptmx_inode);
+	deactivate_super(sb);
+}
+
+/**
+ * devpts_get_ptmx -- find the ptmx node a pty is opened with
+ * @filp: the opened ptmx node
+ *
+ * A ptmx node outside devpts stands for the one in the devpts mounted on "pts"
+ * next to it, as from Linux 4.7 on, so that a container with a devpts of its
+ * own can have a plain /dev/ptmx. Without one, it is the initial devpts.
+ * Returns the ptmx inode of that devpts with devpts_add_ref() taken.
+ */
+struct inode *devpts_get_ptmx(struct file *filp)
+{
+	struct inode *inode = filp->f_path.dentry->d_inode;
+#ifdef CONFIG_DEVPTS_MULTIPLE_INSTANCES
+	struct path path = filp->f_path;
+	struct path pts;
+	struct dentry *parent;
+	int err;
+
+	if (inode->i_sb->s_magic == DEVPTS_SUPER_MAGIC)
+		goto out;
+
+	/* The node itself may be bind-mounted into place */
+	path_get(&path);
+	while (path.dentry == path.mnt->mnt_root && follow_up(&path))
+		;
+	parent = dget_parent(path.dentry);
+	err = vfs_path_lookup(parent, path.mnt, "pts", 0, &pts);
+	dput(parent);
+	path_put(&path);
+	if (err)
+		goto out;
+
+	if (pts.dentry == pts.mnt->mnt_root &&
+	    pts.mnt->mnt_sb->s_magic == DEVPTS_SUPER_MAGIC &&
+	    DEVPTS_SB(pts.mnt->mnt_sb)->ptmx_dentry)
+		inode = DEVPTS_SB(pts.mnt->mnt_sb)->ptmx_dentry->d_inode;
+	devpts_add_ref(inode);
+	path_put(&pts);
+	return inode;
+out:
+#endif
+	devpts_add_ref(inode);
+	return inode;
+}
+
 int devpts_pty_new(struct inode *ptmx_inode, struct tty_struct *tty)
 {
 	/* tty layer puts index from devpts_new_index() in here */

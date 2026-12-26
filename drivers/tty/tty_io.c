@@ -1621,6 +1621,7 @@ int tty_release(struct inode *inode, struct file *filp)
 	struct tty_struct *o_tty;
 	int	pty_master, tty_closing, o_tty_closing, do_sleep;
 	int	devpts;
+	struct inode *ptmx = NULL;
 	int	idx;
 	char	buf[64];
 
@@ -1779,6 +1780,9 @@ int tty_release(struct inode *inode, struct file *filp)
 	 * Ask the line discipline code to release its structures
 	 */
 	tty_ldisc_release(tty, o_tty);
+	/* ptmx_open() keeps the devpts of the pair in the master */
+	if (devpts)
+		ptmx = pty_master ? tty->driver_data : o_tty->driver_data;
 	/*
 	 * The release_tty function takes care of the details of clearing
 	 * the slots and preserving the termios structure.
@@ -1787,8 +1791,10 @@ int tty_release(struct inode *inode, struct file *filp)
 
 	/* Make this pty number available for reallocation */
 	if (devpts)
-		devpts_kill_index(inode, idx);
+		devpts_kill_index(ptmx, idx);
 	tty_unlock();
+	if (devpts)
+		devpts_del_ref(ptmx);
 	return 0;
 }
 
