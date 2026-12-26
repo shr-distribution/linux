@@ -15,10 +15,16 @@
 
 #include <linux/errno.h>
 
+struct file;
+
 #ifdef CONFIG_UNIX98_PTYS
 
+/* the ptmx node of the devpts to use for an opened one, with a reference */
+struct inode *devpts_get_ptmx(struct file *filp);
 int devpts_new_index(struct inode *ptmx_inode);
 void devpts_kill_index(struct inode *ptmx_inode, int idx);
+void devpts_add_ref(struct inode *ptmx_inode);
+void devpts_del_ref(struct inode *ptmx_inode);
 /* mknod in devpts */
 int devpts_pty_new(struct inode *ptmx_inode, struct tty_struct *tty);
 /* get tty structure */
@@ -31,6 +37,7 @@ void devpts_pty_kill(struct tty_struct *tty);
 /* Dummy stubs in the no-pty case */
 static inline int devpts_new_index(struct inode *ptmx_inode) { return -EINVAL; }
 static inline void devpts_kill_index(struct inode *ptmx_inode, int idx) { }
+static inline void devpts_del_ref(struct inode *ptmx_inode) { }
 static inline int devpts_pty_new(struct inode *ptmx_inode,
 				struct tty_struct *tty)
 {
