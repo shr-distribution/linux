@@ -1558,6 +1558,8 @@ err_proto:
 #define UNCONFIRMED_NULLS_VAL	((1<<30)+0)
 #define DYING_NULLS_VAL		((1<<30)+1)
 
+static atomic_t nf_conntrack_slab_id = ATOMIC_INIT(0);
+
 static int nf_conntrack_init_net(struct net *net)
 {
 	int ret;
@@ -1571,7 +1573,9 @@ static int nf_conntrack_init_net(struct net *net)
 		goto err_stat;
 	}
 
-	net->ct.slabname = kasprintf(GFP_KERNEL, "nf_conntrack_%pK", net);
+	/* %pK prints zeros under kptr_restrict: number the caches instead */
+	net->ct.slabname = kasprintf(GFP_KERNEL, "nf_conntrack_%u",
+				     (unsigned int)atomic_inc_return(&nf_conntrack_slab_id));
 	if (!net->ct.slabname) {
 		ret = -ENOMEM;
 		goto err_slabname;
