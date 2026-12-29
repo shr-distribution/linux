@@ -2056,11 +2056,12 @@ static int rtnetlink_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh)
 
 		while (RTA_OK(attr, attrlen)) {
 			unsigned int flavor = attr->rta_type & NLA_TYPE_MASK;
-			if (flavor) {
-				if (flavor > rta_max[sz_idx])
-					return -EINVAL;
+			/* Skip attributes this kernel does not know, as nla_parse()
+			 * does, rather than refusing the message: Android always sends
+			 * IFA_FLAGS (3.14) with RTM_NEWADDR, so it could not set any
+			 * IPv4 address. */
+			if (flavor && flavor <= rta_max[sz_idx])
 				rta_buf[flavor-1] = attr;
-			}
 			attr = RTA_NEXT(attr, attrlen);
 		}
 	}
